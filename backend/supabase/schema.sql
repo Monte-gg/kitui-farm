@@ -82,8 +82,17 @@ create table if not exists checkout_requests (
     checkout_key text primary key,
     buyer_id text not null references users (id),
     payload_hash text not null,
+    payment_provider text not null default 'wallet',
+    payment_status text not null default 'completed',
+    provider_reference text,
+    mpesa_receipt text,
+    payer_phone text not null default '',
+    amount_cents integer not null default 0,
+    updated_at text,
     created_at text not null
 );
+
+create unique index if not exists idx_checkout_requests_provider_ref on checkout_requests (provider_reference) where provider_reference is not null;
 
 create table if not exists orders (
     id text primary key,
@@ -95,6 +104,11 @@ create table if not exists orders (
     buyer_hidden boolean not null default false,
     checkout_key text not null references checkout_requests (checkout_key),
     total double precision not null,
+    mpesa_receipt text,
+    payout_released integer not null default 0,
+    payout_released_at text,
+    refund_reference text,
+    refunded_at text,
     created_at text not null
 );
 

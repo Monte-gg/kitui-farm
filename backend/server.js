@@ -33,6 +33,49 @@ const PAGES = [
     'settings.html', 'signup.html', 'wallet.html'
 ];
 
+function prowlpayConfig() {
+    const mode = String(process.env.PROWLPAY_ENV || 'production').trim().toLowerCase();
+    const environment = mode === 'sandbox' ? 'sandbox' : 'production';
+    const apiKey = String(process.env.PROWLPAY_API_KEY || '').trim();
+    const webhookSecret = String(process.env.PROWLPAY_WEBHOOK_SECRET || '').trim();
+    const defaultBaseUrl = environment === 'sandbox'
+        ? 'https://sandbox-api.prowlpay.co.ke/v1'
+        : 'https://api.prowlpay.co.ke/v1';
+    const baseUrl = String(process.env.PROWLPAY_BASE_URL || defaultBaseUrl).trim().replace(/\/+$/, '');
+    const rawFee = Number(process.env.PROWLPAY_PLATFORM_FEE_PERCENT || 0);
+    const platformFeePercent = Number.isFinite(rawFee) && rawFee >= 0 && rawFee <= 30 ? rawFee : 0;
+    return {
+        environment,
+        apiKey,
+        webhookSecret,
+        baseUrl,
+        platformFeePercent,
+        enabled: Boolean(apiKey),
+        stkEnabled: Boolean(apiKey),
+        b2cEnabled: Boolean(apiKey)
+    };
+}
+
+function verifyProwlpaySignature(rawBody, signatureHeader, secret) {
+    if (!rawBody || !signatureHeader || !secret) return false;
+    const provided = String(signatureHeader).trim().replace(/^(sha256=|sha512=)/i, '');
+    if (!/^[a-f0-9]+$/i.test(provided)) return false;
+    const providedBuf = Buffer.from(provided.toLowerCase(), 'utf8');
+    for (const algo of ['sha256', 'sha512']) {
+        const expected = crypto.createHmac(algo, secret).update(rawBody).digest('hex');
+        const expectedBuf = Buffer.from(expected, 'utf8');
+        if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function prowlpayPhoneDigits(value) {
+    const phone = normalizedPhone(value);
+    return phone ? phone.slice(1) : '';
+}
+
 function mpesaConfig() {
     const mode = String(process.env.MPESA_ENV || 'sandbox').trim().toLowerCase();
     if (!['sandbox', 'live'].includes(mode)) throw new Error('MPESA_ENV must be sandbox or live.');
@@ -324,6 +367,13 @@ const SQLITE_SCHEMA = `
         checkout_key TEXT PRIMARY KEY,
         buyer_id TEXT NOT NULL REFERENCES users(id),
         payload_hash TEXT NOT NULL,
+        payment_provider TEXT NOT NULL DEFAULT 'wallet',
+        payment_status TEXT NOT NULL DEFAULT 'completed',
+        provider_reference TEXT,
+        mpesa_receipt TEXT,
+        payer_phone TEXT NOT NULL DEFAULT '',
+        amount_cents INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT,
         created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS orders (
@@ -331,7 +381,13 @@ const SQLITE_SCHEMA = `
         address TEXT NOT NULL, payment_method TEXT NOT NULL, status TEXT NOT NULL,
         buyer_hidden INTEGER NOT NULL DEFAULT 0,
         checkout_key TEXT NOT NULL REFERENCES checkout_requests(checkout_key),
-        total REAL NOT NULL, created_at TEXT NOT NULL
+        total REAL NOT NULL,
+        mpesa_receipt TEXT,
+        payout_released INTEGER NOT NULL DEFAULT 0,
+        payout_released_at TEXT,
+        refund_reference TEXT,
+        refunded_at TEXT,
+        created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS order_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -497,6 +553,22 @@ function createSqliteStore(dbPath) {
     addMissingColumns('chat_messages', {
         attachment_json: "TEXT NOT NULL DEFAULT '[]'", pinned: 'INTEGER NOT NULL DEFAULT 0',
         read_at: 'TEXT', deleted_for: "TEXT NOT NULL DEFAULT '[]'", deleted_at: 'TEXT', forwarded_from: 'TEXT'
+    });
+    addMissingColumns('checkout_requests', {
+        payment_provider: "TEXT NOT NULL DEFAULT 'wallet'",
+        payment_status: "TEXT NOT NULL DEFAULT 'completed'",
+        provider_reference: 'TEXT',
+        mpesa_receipt: 'TEXT',
+        payer_phone: "TEXT NOT NULL DEFAULT ''",
+        amount_cents: 'INTEGER NOT NULL DEFAULT 0',
+        updated_at: 'TEXT'
+    });
+    addMissingColumns('orders', {
+        mpesa_receipt: 'TEXT',
+        payout_released: 'INTEGER NOT NULL DEFAULT 0',
+        payout_released_at: 'TEXT',
+        refund_reference: 'TEXT',
+        refunded_at: 'TEXT'
     });
     if (!db.prepare('SELECT version FROM wallet_schema_migrations WHERE version = 2').get()) {
         db.exec('BEGIN IMMEDIATE');
@@ -773,6 +845,18 @@ function createPostgresStore(connectionString, options = {}) {
                 'ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS deleted_for text NOT NULL DEFAULT \'[]\'',
                 'ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS deleted_at text',
                 'ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS forwarded_from text',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS payment_provider text NOT NULL DEFAULT \'wallet\'',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS payment_status text NOT NULL DEFAULT \'completed\'',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS provider_reference text',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS mpesa_receipt text',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS payer_phone text NOT NULL DEFAULT \'\'',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS amount_cents integer NOT NULL DEFAULT 0',
+                'ALTER TABLE checkout_requests ADD COLUMN IF NOT EXISTS updated_at text',
+                'ALTER TABLE orders ADD COLUMN IF NOT EXISTS mpesa_receipt text',
+                'ALTER TABLE orders ADD COLUMN IF NOT EXISTS payout_released integer NOT NULL DEFAULT 0',
+                'ALTER TABLE orders ADD COLUMN IF NOT EXISTS payout_released_at text',
+                'ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_reference text',
+                'ALTER TABLE orders ADD COLUMN IF NOT EXISTS refunded_at text',
                 `CREATE TABLE IF NOT EXISTS wishlist_items (
                 user_id text not null references users(id) on delete cascade,
                 listing_id text not null,
@@ -1246,7 +1330,14 @@ async function publicOrder(store, row) {
             status: returnRequest.status, response: returnRequest.response,
             createdAt: returnRequest.created_at, updatedAt: returnRequest.updated_at
         } : null,
-        paymentStatus: row.payment_method === 'KITUI FARM Wallet' ? 'Paid with wallet' : row.payment_method === 'Cash on delivery' ? 'Due on delivery' : 'Not processed (demo)',
+        paymentStatus: row.payment_method === 'M-Pesa (ProwlPay)'
+            ? (row.status === 'Payment pending' ? 'Awaiting M-Pesa PIN' : row.status === 'Payment failed' ? 'Payment failed' : row.status === 'Refunded' ? 'Refunded via M-Pesa' : row.mpesa_receipt ? `Paid via M-Pesa (${row.mpesa_receipt})` : 'Paid via M-Pesa')
+            : row.payment_method === 'KITUI FARM Wallet' ? 'Paid with wallet' : row.payment_method === 'Cash on delivery' ? 'Due on delivery' : 'Not processed (demo)',
+        mpesaReceipt: row.mpesa_receipt || '',
+        payoutReleased: Boolean(row.payout_released),
+        payoutReleasedAt: row.payout_released_at || null,
+        refundReference: row.refund_reference || '',
+        refundedAt: row.refunded_at || null,
         estimatedDelivery: deliveryDate.toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' })
     };
 }
@@ -4011,6 +4102,9 @@ function createApp(options = {}) {
                         await reverseWalletSale(order, req.user.id);
                     }
                 }
+                if (status === 'Completed' && order.payment_method === 'M-Pesa (ProwlPay)' && !order.payout_released) {
+                    await releaseProwlpayEscrow(order, req.user.id);
+                }
                 const notes = {
                     Processing: 'The farmer is preparing your order.',
                     Packed: 'The farmer has packed your order.',
@@ -4056,6 +4150,664 @@ function createApp(options = {}) {
                 }
             });
             res.status(204).end();
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
+            next(error);
+        }
+    });
+
+    // -----------------------------------------------------------------------
+    // ProwlPay M-Pesa Collect -> Hold -> Release -> Payout / Refund
+    // -----------------------------------------------------------------------
+
+    function publicOperation(row) {
+        return {
+            id: row.id, type: row.kind, amount: Number(row.amount_cents) / 100, fee: Number(row.fee_cents || 0) / 100,
+            currency: row.currency || 'KES', channel: row.channel, details: JSON.parse(row.details_json || '{}'),
+            paymentReference: row.payment_reference || '', status: row.status, createdAt: row.created_at, updatedAt: row.updated_at
+        };
+    }
+
+    async function callProwlpay(endpoint, payload) {
+        const config = prowlpayConfig();
+        if (!config.enabled) {
+            throw walletError('ProwlPay is not configured yet. Add PROWLPAY_API_KEY in Render environment variables.', 503);
+        }
+        const fetcher = options.prowlpayFetch || fetch;
+        let response;
+        try {
+            response = await fetcher(`${config.baseUrl}${endpoint}`, {
+                method: 'POST',
+                headers: {
+                    Authorization: `Bearer ${config.apiKey}`,
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json'
+                },
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(15000)
+            });
+        } catch (cause) {
+            console.error('[prowlpay] Network request failed', { endpoint, message: cause.message });
+            throw walletError('Could not reach ProwlPay right now. Please try again shortly.', 502);
+        }
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.success === false) {
+            const msg = text(data.message || data.error || data.detail, 240) || 'ProwlPay rejected the payment request.';
+            throw walletError(msg, response.status >= 400 && response.status < 500 ? 400 : 502);
+        }
+        return data;
+    }
+
+    async function releaseProwlpayEscrow(order, actorId) {
+        const now = new Date().toISOString();
+        const marked = await store.run(`
+            UPDATE orders SET status = 'Completed', payout_released = 1, payout_released_at = ?
+            WHERE id = ? AND payout_released = 0
+        `, [now, order.id]);
+        if (!marked.changes) return { released: false, amountCents: 0, feeCents: 0 };
+
+        const items = await store.all('SELECT farmer_id, quantity, price FROM order_items WHERE order_id = ?', [order.id]);
+        const grossByFarmer = new Map();
+        for (const item of items) {
+            const lineCents = Math.round(Number(item.quantity) * Number(item.price) * 100);
+            grossByFarmer.set(item.farmer_id, (grossByFarmer.get(item.farmer_id) || 0) + lineCents);
+        }
+
+        const { platformFeePercent } = prowlpayConfig();
+        let totalReleasedCents = 0;
+        let totalFeeCents = 0;
+        for (const [farmerId, grossCents] of grossByFarmer) {
+            if (!Number.isSafeInteger(grossCents) || grossCents <= 0) continue;
+            const feeCents = Math.round(grossCents * (platformFeePercent / 100));
+            const netCents = grossCents - feeCents;
+            if (netCents <= 0) continue;
+            await createWallet(farmerId);
+            const credited = await store.run(`
+                UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
+                WHERE user_id = ? AND status = 'active' AND balance_cents <= ?
+            `, [netCents, now, farmerId, 2147483647 - netCents]);
+            if (!credited.changes) {
+                throw walletError('Farmer wallet is not active or could not receive payout.', 409);
+            }
+            await store.run(`
+                INSERT INTO wallet_transactions
+                    (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel)
+                VALUES (?, ?, 'credit', 'delivery_payout', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_escrow')
+            `, [
+                crypto.randomUUID(), farmerId, netCents,
+                `prowlpay:release:${order.id}:${farmerId}`,
+                order.mpesa_receipt || order.id,
+                `Delivery confirmed payout for order ${order.id}${feeCents > 0 ? ` (after ${platformFeePercent}% fee)` : ''}`,
+                actorId || null, now
+            ]);
+            totalReleasedCents += netCents;
+            totalFeeCents += feeCents;
+        }
+        return { released: true, amountCents: totalReleasedCents, feeCents: totalFeeCents };
+    }
+
+    app.get('/api/prowlpay/config', auth, (_req, res) => {
+        const config = prowlpayConfig();
+        res.json({
+            enabled: config.enabled,
+            environment: config.environment,
+            stkEnabled: config.stkEnabled,
+            b2cEnabled: config.b2cEnabled,
+            platformFeePercent: config.platformFeePercent
+        });
+    });
+
+    app.post('/api/pay', auth, async (req, res, next) => {
+        if (!['buyer', 'farmer'].includes(req.user.role) || await chatIsAdmin(req.user.id)) {
+            return res.status(403).json({ error: 'A buyer or farmer account is required to pay for an order.' });
+        }
+        const lines = req.body?.items;
+        const address = text(req.body?.address, 300);
+        const phone = normalizedPhone(req.body?.phone || req.user.phone);
+        const phoneDigits = prowlpayPhoneDigits(phone);
+        const checkoutKey = typeof req.body?.checkoutId === 'string' && req.body.checkoutId.trim()
+            ? req.body.checkoutId.trim()
+            : crypto.randomUUID();
+        if (!Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
+            return res.status(400).json({ error: 'Add between 1 and 50 order items.' });
+        }
+        if (!address) return res.status(400).json({ error: 'A delivery address is required.' });
+        if (!phoneDigits) return res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa phone number (e.g. 0712345678).' });
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(checkoutKey)) {
+            return res.status(400).json({ error: 'A valid checkout ID is required.' });
+        }
+
+        const uniqueLines = new Map();
+        for (const line of lines) {
+            if (!line || typeof line.productId !== 'string' || !Number.isSafeInteger(Number(line.quantity)) || Number(line.quantity) <= 0) {
+                return res.status(400).json({ error: 'Each order item must have a valid product and whole-number quantity.' });
+            }
+            if (uniqueLines.has(line.productId)) return res.status(400).json({ error: 'Each product may only appear once in an order.' });
+            uniqueLines.set(line.productId, Number(line.quantity));
+        }
+
+        const payloadHash = crypto.createHash('sha256')
+            .update(JSON.stringify({ items: [...uniqueLines], address, paymentMethod: 'M-Pesa (ProwlPay)', phone }))
+            .digest('hex');
+
+        try {
+            const prepared = await store.transaction(async () => {
+                const previousRequest = await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ?', [checkoutKey]);
+                if (previousRequest) {
+                    if (previousRequest.buyer_id !== req.user.id || previousRequest.payload_hash !== payloadHash) {
+                        throw walletError('This checkout ID was already used for a different request.', 409);
+                    }
+                    return {
+                        replayed: true,
+                        checkout: previousRequest,
+                        orders: await store.all('SELECT * FROM orders WHERE checkout_key = ? ORDER BY id', [checkoutKey])
+                    };
+                }
+
+                const byFarmer = new Map();
+                let totalCents = 0;
+                for (const [productId, quantity] of uniqueLines) {
+                    const listing = await store.get(`SELECT listings.* FROM listings WHERE listings.id = ?
+                        AND EXISTS (SELECT 1 FROM users WHERE users.id = listings.farmer_id AND users.role = 'farmer')`, [productId]);
+                    if (listing?.farmer_id === req.user.id) {
+                        throw walletError('You cannot purchase your own farm listing.', 400);
+                    }
+                    if (!listing || listing.quantity < quantity || quantity < listing.minimum_order) {
+                        throw walletError('A cart item is no longer available in the requested quantity.', 409);
+                    }
+                    const stockUpdate = await store.run('UPDATE listings SET quantity = quantity - ? WHERE id = ? AND quantity >= ?',
+                        [quantity, productId, quantity]);
+                    if (!stockUpdate.changes) {
+                        throw walletError('A cart item is no longer available in the requested quantity.', 409);
+                    }
+                    const lineCents = Math.round(quantity * Number(listing.price) * 100);
+                    totalCents += lineCents;
+                    const farmerItems = byFarmer.get(listing.farmer_id) || [];
+                    farmerItems.push({
+                        productId, farmerId: listing.farmer_id, name: listing.name,
+                        sellerName: listing.seller_name, location: listing.location,
+                        quantity, price: listing.price
+                    });
+                    byFarmer.set(listing.farmer_id, farmerItems);
+                }
+                if (!Number.isSafeInteger(totalCents) || totalCents < 100) {
+                    throw walletError('Order total must be at least KES 1.00.', 400);
+                }
+
+                const createdAt = new Date().toISOString();
+                await store.run(`
+                    INSERT INTO checkout_requests
+                        (checkout_key, buyer_id, payload_hash, payment_provider, payment_status, payer_phone, amount_cents, updated_at, created_at)
+                    VALUES (?, ?, ?, 'prowlpay', 'pending', ?, ?, ?, ?)
+                `, [checkoutKey, req.user.id, payloadHash, phone, totalCents, createdAt, createdAt]);
+
+                const createdOrders = [];
+                for (const items of byFarmer.values()) {
+                    const id = `KF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+                    const total = items.reduce((sum, item) => sum + Math.round(item.quantity * item.price * 100), 0) / 100;
+                    await store.run(`
+                        INSERT INTO orders
+                            (id, buyer_id, buyer_name, address, payment_method, status, total, checkout_key, payout_released, created_at)
+                        VALUES (?, ?, ?, ?, 'M-Pesa (ProwlPay)', 'Payment pending', ?, ?, 0, ?)
+                    `, [id, req.user.id, req.user.name, address, total, checkoutKey, createdAt]);
+                    await addDeliveryUpdate(id, 'Payment pending', 'M-Pesa STK Push sent. Waiting for buyer PIN confirmation.', req.user.id);
+                    for (const item of items) {
+                        await store.run(`
+                            INSERT INTO order_items (order_id, product_id, farmer_id, name, seller_name, location, quantity, price)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        `, [id, item.productId, item.farmerId, item.name, item.sellerName, item.location, item.quantity, item.price]);
+                    }
+                    createdOrders.push(await store.get('SELECT * FROM orders WHERE id = ?', [id]));
+                }
+                return {
+                    replayed: false,
+                    totalCents,
+                    orders: createdOrders
+                };
+            });
+
+            if (prepared.replayed) {
+                return res.status(200).json({
+                    checkoutId: checkoutKey,
+                    status: prepared.checkout.payment_status || 'pending',
+                    providerReference: prepared.checkout.provider_reference || '',
+                    mpesaReceipt: prepared.checkout.mpesa_receipt || '',
+                    total: Number(prepared.checkout.amount_cents || 0) / 100,
+                    orders: await Promise.all(prepared.orders.map(row => publicOrder(store, row)))
+                });
+            }
+
+            const amountKes = Math.ceil(prepared.totalCents / 100);
+            const orderIds = prepared.orders.map(o => o.id).join(', ');
+            let stkResult;
+            try {
+                stkResult = await callProwlpay('/stk-push', {
+                    phone: phoneDigits,
+                    amount: amountKes,
+                    reference: checkoutKey,
+                    description: `KITUI FARM Order ${orderIds}`.slice(0, 100)
+                });
+            } catch (stkError) {
+                const failedAt = new Date().toISOString();
+                await store.transaction(async () => {
+                    await store.run(`UPDATE checkout_requests SET payment_status = 'failed', updated_at = ? WHERE checkout_key = ?`, [failedAt, checkoutKey]);
+                    for (const order of prepared.orders) {
+                        await store.run(`UPDATE orders SET status = 'Payment failed' WHERE id = ?`, [order.id]);
+                        const items = await store.all('SELECT product_id, farmer_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+                        for (const item of items) {
+                            await store.run('UPDATE listings SET quantity = quantity + ? WHERE id = ? AND farmer_id = ?',
+                                [item.quantity, item.product_id, item.farmer_id]);
+                        }
+                        await addDeliveryUpdate(order.id, 'Payment failed', stkError.message || 'M-Pesa prompt could not be started.', req.user.id);
+                    }
+                });
+                throw stkError;
+            }
+
+            const providerRef = text(
+                stkResult.transaction_id || stkResult.transactionId || stkResult.CheckoutRequestID || stkResult.id || stkResult.data?.transaction_id || stkResult.data?.id,
+                120
+            ) || checkoutKey;
+            await store.run(`
+                UPDATE checkout_requests SET provider_reference = ?, updated_at = ? WHERE checkout_key = ?
+            `, [providerRef, new Date().toISOString(), checkoutKey]);
+
+            res.status(201).json({
+                checkoutId: checkoutKey,
+                status: 'pending',
+                providerReference: providerRef,
+                total: prepared.totalCents / 100,
+                message: 'M-Pesa prompt sent to your phone. Enter your M-Pesa PIN to complete payment.',
+                orders: await Promise.all(prepared.orders.map(row => publicOrder(store, row)))
+            });
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
+            next(error);
+        }
+    });
+
+    app.get('/api/pay/:checkoutId/status', auth, async (req, res, next) => {
+        try {
+            const checkout = await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? AND buyer_id = ?',
+                [req.params.checkoutId, req.user.id]);
+            if (!checkout) return res.status(404).json({ error: 'Checkout payment not found.' });
+            const orders = await store.all('SELECT * FROM orders WHERE checkout_key = ? ORDER BY id', [checkout.checkout_key]);
+            res.json({
+                checkoutId: checkout.checkout_key,
+                status: checkout.payment_status || 'pending',
+                providerReference: checkout.provider_reference || '',
+                mpesaReceipt: checkout.mpesa_receipt || '',
+                total: Number(checkout.amount_cents || 0) / 100,
+                orders: await Promise.all(orders.map(row => publicOrder(store, row)))
+            });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    app.post('/api/prowlpay-webhook', async (req, res, next) => {
+        const config = prowlpayConfig();
+        if (!config.webhookSecret) {
+            return res.status(503).json({ error: 'ProwlPay webhook secret is not configured.' });
+        }
+        const signature = req.headers['x-prowlpay-signature'] || req.headers['x-webhook-signature'] || req.headers['x-signature'] || '';
+        if (!verifyProwlpaySignature(req.rawBody, signature, config.webhookSecret)) {
+            return res.status(401).json({ error: 'Invalid webhook signature.' });
+        }
+        try {
+            const body = req.body && typeof req.body === 'object' ? req.body : {};
+            const payload = body.data && typeof body.data === 'object' ? body.data : body;
+            const eventName = String(body.event || body.type || payload.status || '').trim().toLowerCase();
+            const reference = text(payload.reference || payload.external_reference || body.reference, 120);
+            const providerRef = text(payload.transaction_id || payload.transactionId || payload.CheckoutRequestID || payload.id || body.transaction_id, 120);
+            const mpesaReceipt = text(payload.mpesa_receipt_number || payload.mpesaReceiptNumber || payload.receipt || payload.receipt_number, 64);
+
+            if (!reference && !providerRef) {
+                return res.status(400).json({ error: 'Webhook payload missing transaction reference.' });
+            }
+
+            const checkout = reference
+                ? await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? OR provider_reference = ?', [reference, providerRef || reference])
+                : await store.get('SELECT * FROM checkout_requests WHERE provider_reference = ?', [providerRef]);
+            if (!checkout) {
+                return res.status(200).json({ received: true, ignored: true });
+            }
+            if (['paid', 'failed'].includes(checkout.payment_status)) {
+                return res.status(200).json({ received: true, duplicate: true, status: checkout.payment_status });
+            }
+
+            const isSuccess = ['payment.success', 'stk.success', 'completed', 'paid', 'success', 'succeeded'].includes(eventName)
+                || String(payload.status || '').trim().toLowerCase() === 'completed'
+                || String(payload.status || '').trim().toLowerCase() === 'paid'
+                || String(payload.status || '').trim().toLowerCase() === 'success';
+            const isFailure = ['payment.failed', 'payment.cancelled', 'stk.failed', 'failed', 'cancelled', 'expired'].includes(eventName)
+                || ['failed', 'cancelled', 'expired'].includes(String(payload.status || '').trim().toLowerCase());
+
+            if (!isSuccess && !isFailure) {
+                return res.status(200).json({ received: true, ignored: true });
+            }
+
+            const now = new Date().toISOString();
+            const updatedOrders = await store.transaction(async () => {
+                const locked = await store.run(`
+                    UPDATE checkout_requests
+                    SET payment_status = ?, mpesa_receipt = COALESCE(NULLIF(?, ''), mpesa_receipt), updated_at = ?
+                    WHERE checkout_key = ? AND payment_status = 'pending'
+                `, [isSuccess ? 'paid' : 'failed', mpesaReceipt, now, checkout.checkout_key]);
+                if (!locked.changes) return null;
+
+                const orders = await store.all('SELECT * FROM orders WHERE checkout_key = ? ORDER BY id', [checkout.checkout_key]);
+                if (isSuccess) {
+                    for (const order of orders) {
+                        await store.run(`
+                            UPDATE orders SET status = 'Paid', mpesa_receipt = ? WHERE id = ? AND status = 'Payment pending'
+                        `, [mpesaReceipt || providerRef || checkout.checkout_key, order.id]);
+                        await addDeliveryUpdate(
+                            order.id,
+                            'Paid',
+                            `M-Pesa payment confirmed${mpesaReceipt ? ` (Receipt ${mpesaReceipt})` : ''}. Funds are held safely until delivery is confirmed.`,
+                            checkout.buyer_id
+                        );
+                    }
+                    await store.run(`
+                        INSERT INTO wallet_transactions
+                            (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel)
+                        VALUES (?, ?, 'debit', 'escrow_payment', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_stk')
+                    `, [
+                        crypto.randomUUID(), checkout.buyer_id, Number(checkout.amount_cents || 0),
+                        `prowlpay:checkout:${checkout.checkout_key}`,
+                        mpesaReceipt || providerRef || checkout.checkout_key,
+                        `M-Pesa payment held in escrow for ${orders.map(o => o.id).join(', ')}`,
+                        checkout.buyer_id, now
+                    ]);
+                } else {
+                    for (const order of orders) {
+                        await store.run(`UPDATE orders SET status = 'Payment failed' WHERE id = ? AND status = 'Payment pending'`, [order.id]);
+                        const items = await store.all('SELECT product_id, farmer_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+                        for (const item of items) {
+                            await store.run('UPDATE listings SET quantity = quantity + ? WHERE id = ? AND farmer_id = ?',
+                                [item.quantity, item.product_id, item.farmer_id]);
+                        }
+                        await addDeliveryUpdate(order.id, 'Payment failed', 'M-Pesa payment was cancelled or failed. Stock has been restored.', checkout.buyer_id);
+                    }
+                }
+                return store.all('SELECT * FROM orders WHERE checkout_key = ? ORDER BY id', [checkout.checkout_key]);
+            });
+
+            if (!updatedOrders) {
+                return res.status(200).json({ received: true, duplicate: true });
+            }
+
+            if (isSuccess) {
+                const buyer = await store.get('SELECT email, name FROM users WHERE id = ?', [checkout.buyer_id]);
+                if (buyer?.email) {
+                    for (const row of updatedOrders) {
+                        const receipt = await publicOrder(store, row);
+                        sendOrderReceiptEmail({ email: buyer.email, name: buyer.name, order: receipt, baseUrl: appBaseUrl(req) })
+                            .catch(() => {});
+                    }
+                }
+            }
+            res.status(200).json({ received: true, status: isSuccess ? 'paid' : 'failed' });
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    app.post('/api/confirm-delivery', auth, async (req, res, next) => {
+        const orderId = text(req.body?.orderId, 64);
+        if (!orderId) return res.status(400).json({ error: 'orderId is required.' });
+        try {
+            const order = await store.get('SELECT * FROM orders WHERE id = ?', [orderId]);
+            if (!order) return res.status(404).json({ error: 'Order not found.' });
+            const isAdmin = Boolean(await store.get('SELECT user_id FROM wallet_admins WHERE user_id = ?', [req.user.id]));
+            const isBuyer = order.buyer_id === req.user.id;
+            const isFarmerOnOrder = Boolean(await store.get('SELECT 1 FROM order_items WHERE order_id = ? AND farmer_id = ?', [order.id, req.user.id]));
+            if (!isBuyer && !isAdmin && !(isFarmerOnOrder && order.status === 'Delivered')) {
+                return res.status(403).json({ error: 'Only the buyer, an administrator, or the farmer (after marking Delivered) can confirm delivery.' });
+            }
+            if (!['Paid', 'Processing', 'Packed', 'Dispatched', 'Out for delivery', 'Delivered', 'Completed'].includes(order.status)) {
+                return res.status(409).json({ error: `Cannot confirm delivery for an order with status "${order.status}".` });
+            }
+            if (order.payout_released) {
+                return res.status(200).json({
+                    alreadyReleased: true,
+                    order: await publicOrder(store, order)
+                });
+            }
+            const release = await store.transaction(async () => {
+                let result = { released: false, amountCents: 0, feeCents: 0 };
+                if (order.payment_method === 'M-Pesa (ProwlPay)') {
+                    result = await releaseProwlpayEscrow(order, req.user.id);
+                } else {
+                    await store.run(`UPDATE orders SET status = 'Completed', payout_released = 1, payout_released_at = ? WHERE id = ?`,
+                        [new Date().toISOString(), order.id]);
+                }
+                await addDeliveryUpdate(
+                    order.id,
+                    'Completed',
+                    result.released
+                        ? 'Delivery confirmed. Farmer earnings have been credited to their wallet.'
+                        : 'Delivery confirmed.',
+                    req.user.id
+                );
+                return result;
+            });
+            res.json({
+                released: release.released,
+                creditedAmount: release.amountCents / 100,
+                platformFee: release.feeCents / 100,
+                order: await publicOrder(store, await store.get('SELECT * FROM orders WHERE id = ?', [order.id]))
+            });
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
+            next(error);
+        }
+    });
+
+    app.post('/api/withdraw', auth, async (req, res, next) => {
+        if (!['buyer', 'farmer'].includes(req.user.role) || await chatIsAdmin(req.user.id)) {
+            return res.status(403).json({ error: 'A farmer or buyer account is required to withdraw.' });
+        }
+        const amount = Number(req.body?.amount);
+        const phone = normalizedPhone(req.body?.phone || req.user.phone);
+        const phoneDigits = prowlpayPhoneDigits(phone);
+        const idempotencyKey = text(req.body?.idempotencyKey, 120) || crypto.randomUUID();
+        if (!Number.isInteger(amount) || amount < 10 || amount > 250000) {
+            return res.status(400).json({ error: 'Enter a whole KES withdrawal amount between 10 and 250,000.' });
+        }
+        if (!phoneDigits) {
+            return res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa phone number.' });
+        }
+        const amountCentsValue = amount * 100;
+        const operationId = crypto.randomUUID();
+        const now = new Date().toISOString();
+
+        try {
+            const reserved = await store.transaction(async () => {
+                const existing = await store.get('SELECT * FROM wallet_operations WHERE user_id = ? AND idempotency_key = ?',
+                    [req.user.id, idempotencyKey]);
+                if (existing) return { replayed: true, operation: existing };
+
+                const wallet = await getActiveWallet(req.user.id);
+                const debited = await store.run(`
+                    UPDATE wallet_accounts SET balance_cents = balance_cents - ?, updated_at = ?
+                    WHERE user_id = ? AND status = 'active' AND balance_cents >= ?
+                `, [amountCentsValue, now, req.user.id, amountCentsValue]);
+                if (!debited.changes) {
+                    throw walletError('Insufficient wallet balance for this withdrawal.', 402);
+                }
+
+                await store.run(`
+                    INSERT INTO wallet_operations
+                        (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, status, idempotency_key, created_at, updated_at)
+                    VALUES (?, ?, 'withdrawal', ?, 0, 'KES', 'prowlpay_b2c', ?, 'processing', ?, ?, ?)
+                `, [operationId, req.user.id, amountCentsValue, JSON.stringify({ phone, provider: 'prowlpay' }), idempotencyKey, now, now]);
+
+                await store.run(`
+                    INSERT INTO wallet_transactions
+                        (id, user_id, kind, event_type, amount_cents, reference_key, description, created_by, created_at, status, channel, operation_id)
+                    VALUES (?, ?, 'debit', 'withdrawal', ?, ?, ?, ?, ?, 'processing', 'prowlpay_b2c', ?)
+                `, [
+                    crypto.randomUUID(), req.user.id, amountCentsValue,
+                    `prowlpay:withdraw:${operationId}`,
+                    `M-Pesa withdrawal to ${phone}`,
+                    req.user.id, now, operationId
+                ]);
+
+                return { replayed: false, walletId: wallet.wallet_id };
+            });
+
+            if (reserved.replayed) {
+                return res.status(200).json({
+                    replayed: true,
+                    operation: publicOperation(reserved.operation)
+                });
+            }
+
+            let b2cResult;
+            try {
+                b2cResult = await callProwlpay('/b2c', {
+                    phone: phoneDigits,
+                    amount,
+                    reference: operationId,
+                    remark: `KITUI FARM payout for ${req.user.name}`.slice(0, 100)
+                });
+            } catch (b2cError) {
+                const failedAt = new Date().toISOString();
+                await store.transaction(async () => {
+                    await store.run(`
+                        UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
+                        WHERE user_id = ? AND status = 'active'
+                    `, [amountCentsValue, failedAt, req.user.id]);
+                    await store.run(`
+                        UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ?
+                    `, [JSON.stringify({ phone, provider: 'prowlpay', error: b2cError.message }), failedAt, operationId]);
+                    await store.run(`UPDATE wallet_transactions SET status = 'failed' WHERE operation_id = ?`, [operationId]);
+                    await store.run(`
+                        INSERT INTO wallet_transactions
+                            (id, user_id, kind, event_type, amount_cents, reference_key, description, created_by, created_at, status, channel, operation_id)
+                        VALUES (?, ?, 'credit', 'withdrawal_refund', ?, ?, ?, ?, ?, 'completed', 'prowlpay_b2c', ?)
+                    `, [
+                        crypto.randomUUID(), req.user.id, amountCentsValue,
+                        `prowlpay:withdraw-refund:${operationId}`,
+                        `Refund for failed M-Pesa withdrawal to ${phone}`,
+                        req.user.id, failedAt, operationId
+                    ]);
+                });
+                throw b2cError;
+            }
+
+            const payoutRef = text(
+                b2cResult.transaction_id || b2cResult.transactionId || b2cResult.receipt || b2cResult.id || b2cResult.data?.transaction_id || b2cResult.data?.id,
+                120
+            ) || operationId;
+            const completedAt = new Date().toISOString();
+            await store.transaction(async () => {
+                await store.run(`
+                    UPDATE wallet_operations
+                    SET status = 'completed', payment_reference = ?, details_json = ?, updated_at = ?
+                    WHERE id = ?
+                `, [payoutRef, JSON.stringify({ phone, provider: 'prowlpay', mpesaReceiptNumber: payoutRef }), completedAt, operationId]);
+                await store.run(`
+                    UPDATE wallet_transactions SET status = 'completed', payment_reference = ? WHERE operation_id = ?
+                `, [payoutRef, operationId]);
+            });
+
+            const operation = await store.get('SELECT * FROM wallet_operations WHERE id = ?', [operationId]);
+            res.status(201).json({
+                message: `KES ${amount.toLocaleString('en-KE')} sent to ${phone} via M-Pesa (Ref: ${payoutRef}).`,
+                operation: publicOperation(operation)
+            });
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
+            next(error);
+        }
+    });
+
+    app.post('/api/refund', auth, async (req, res, next) => {
+        const orderId = text(req.body?.orderId, 64);
+        const reason = text(req.body?.reason, 300) || 'Order cancelled / returned';
+        if (!orderId) return res.status(400).json({ error: 'orderId is required.' });
+        try {
+            const order = await store.get('SELECT * FROM orders WHERE id = ?', [orderId]);
+            if (!order) return res.status(404).json({ error: 'Order not found.' });
+            const isAdmin = Boolean(await store.get('SELECT user_id FROM wallet_admins WHERE user_id = ?', [req.user.id]));
+            const isFarmerOnOrder = Boolean(await store.get('SELECT 1 FROM order_items WHERE order_id = ? AND farmer_id = ?', [order.id, req.user.id]));
+            if (!isAdmin && !isFarmerOnOrder) {
+                return res.status(403).json({ error: 'Only an administrator or the order’s farmer can issue a refund.' });
+            }
+            if (order.status === 'Refunded') {
+                return res.status(409).json({ error: 'This order has already been refunded.' });
+            }
+            if (order.payout_released) {
+                return res.status(409).json({ error: 'Funds for this order were already released to the farmer and cannot be refunded from escrow.' });
+            }
+            if (!['Paid', 'Processing', 'Packed', 'Dispatched', 'Out for delivery', 'Delivered', 'Cancelled'].includes(order.status)) {
+                return res.status(409).json({ error: `Cannot refund an order with status "${order.status}".` });
+            }
+
+            const checkout = await store.get('SELECT payer_phone FROM checkout_requests WHERE checkout_key = ?', [order.checkout_key]);
+            const buyer = await store.get('SELECT phone, name FROM users WHERE id = ?', [order.buyer_id]);
+            const refundPhone = normalizedPhone(req.body?.phone || checkout?.payer_phone || buyer?.phone);
+            const refundPhoneDigits = prowlpayPhoneDigits(refundPhone);
+            if (!refundPhoneDigits) {
+                return res.status(400).json({ error: 'A valid Kenyan M-Pesa phone number is required to refund the buyer.' });
+            }
+
+            const refundAmountKes = Math.max(10, Math.round(Number(order.total)));
+            const refundAmountCents = Math.round(Number(order.total) * 100);
+            const b2cResult = await callProwlpay('/b2c', {
+                phone: refundPhoneDigits,
+                amount: refundAmountKes,
+                reference: `refund-${order.id}`,
+                remark: `KITUI FARM refund for ${order.id}: ${reason}`.slice(0, 100)
+            });
+
+            const refundRef = text(
+                b2cResult.transaction_id || b2cResult.transactionId || b2cResult.receipt || b2cResult.id || b2cResult.data?.transaction_id || b2cResult.data?.id,
+                120
+            ) || `refund-${order.id}`;
+            const now = new Date().toISOString();
+
+            await store.transaction(async () => {
+                const updated = await store.run(`
+                    UPDATE orders SET status = 'Refunded', refund_reference = ?, refunded_at = ?
+                    WHERE id = ? AND status != 'Refunded' AND payout_released = 0
+                `, [refundRef, now, order.id]);
+                if (!updated.changes) throw walletError('This order could not be refunded (already refunded or released).', 409);
+
+                const items = await store.all('SELECT product_id, farmer_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+                for (const item of items) {
+                    await store.run('UPDATE listings SET quantity = quantity + ? WHERE id = ? AND farmer_id = ?',
+                        [item.quantity, item.product_id, item.farmer_id]);
+                }
+
+                await store.run(`
+                    UPDATE order_return_requests SET status = 'approved', response = ?, reviewed_by = ?, updated_at = ?
+                    WHERE order_id = ? AND status = 'pending'
+                `, [`Refunded via M-Pesa (Ref: ${refundRef}).`, req.user.id, now, order.id]);
+
+                await store.run(`
+                    INSERT INTO wallet_transactions
+                        (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel)
+                    VALUES (?, ?, 'credit', 'order_refund', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_b2c')
+                `, [
+                    crypto.randomUUID(), order.buyer_id, refundAmountCents,
+                    `prowlpay:refund:${order.id}`, refundRef,
+                    `M-Pesa refund to ${refundPhone} for order ${order.id} (${reason})`,
+                    req.user.id, now
+                ]);
+
+                await addDeliveryUpdate(order.id, 'Refunded', `Order refunded to ${refundPhone} via M-Pesa (Ref: ${refundRef}).`, req.user.id);
+            });
+
+            res.json({
+                refunded: true,
+                refundReference: refundRef,
+                phone: refundPhone,
+                order: await publicOrder(store, await store.get('SELECT * FROM orders WHERE id = ?', [order.id]))
+            });
         } catch (error) {
             if (error.status) return res.status(error.status).json({ error: error.message });
             next(error);

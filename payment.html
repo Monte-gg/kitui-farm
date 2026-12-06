@@ -130,14 +130,27 @@
     </header>
     <main>
         <h1>Choose how to pay</h1>
-        <p class="intro">Marketplace orders are paid from your KITUI FARM Wallet. Add funds in your wallet before checkout.</p>
+        <p class="intro">Pay directly with M-Pesa STK Push (funds are held safely until delivery is confirmed) or use your KITUI FARM Wallet.</p>
         <div class="layout">
             <section class="card">
-                <div class="card-heading"><h2>Pay with your wallet</h2><p>Saved payment methods are used to deposit into or withdraw from your wallet in Settings.</p></div>
+                <div class="card-heading"><h2>Payment method</h2><p>Select M-Pesa for instant STK Push checkout or pay from your KITUI FARM Wallet.</p></div>
                 <div class="card-body">
                     <form id="paymentForm">
-                        <div id="walletOptions"><p class="hint" id="walletBalanceMessage">Loading your wallet balance…</p><a href="wallet.html">Open wallet</a> · <a href="settings.html">Manage deposit and payout methods</a></div>
-                        <div class="form-actions"><button class="button" type="submit" id="confirmButton">Loading wallet…</button></div>
+                        <label class="choice" for="payModeMpesa">
+                            <input type="radio" id="payModeMpesa" name="payMode" value="mpesa" checked>
+                            <span><strong>M-Pesa (STK Push)</strong><small id="mpesaModeHint">Pay directly from your phone. Enter your M-Pesa PIN; funds are held safely until delivery is confirmed.</small></span>
+                        </label>
+                        <div class="field" id="mpesaPhoneField">
+                            <label for="mpesaPhone">M-Pesa phone number</label>
+                            <input id="mpesaPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678">
+                            <p class="hint">Enter the Safaricom number that will receive the M-Pesa PIN prompt.</p>
+                        </div>
+                        <label class="choice" for="payModeWallet">
+                            <input type="radio" id="payModeWallet" name="payMode" value="wallet">
+                            <span><strong>KITUI FARM Wallet</strong><small>Pay immediately using your available wallet balance.</small></span>
+                        </label>
+                        <div id="walletOptions" hidden style="margin-top:12px;"><p class="hint" id="walletBalanceMessage">Loading your wallet balance…</p><a href="wallet.html">Open wallet</a> · <a href="settings.html">Manage deposit and payout methods</a></div>
+                        <div class="form-actions"><button class="button" type="submit" id="confirmButton">Loading payment options…</button></div>
                         <p class="message" id="paymentMessage" role="status" aria-live="polite"></p>
                     </form>
                 </div>
@@ -168,8 +181,25 @@
         let walletExists = false;
         let walletLoaded = false;
         let walletLoadError = false;
+        let prowlpayEnabled = false;
+        let prowlpayLoaded = false;
         let orderPlaced = false;
         let checkoutReady = false;
+        let pollingPayment = false;
+
+        if (buyer.phone) document.getElementById('mpesaPhone').value = buyer.phone;
+
+        function selectedPayMode() {
+            return document.getElementById('payModeWallet').checked ? 'wallet' : 'mpesa';
+        }
+
+        function kenyanPhone(value) {
+            const digits = String(value || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+            if (/^254(7|1)\d{8}$/.test(digits)) return `+${digits}`;
+            if (/^0(7|1)\d{8}$/.test(digits)) return `+254${digits.slice(1)}`;
+            if (/^(7|1)\d{8}$/.test(digits)) return `+254${digits}`;
+            return '';
+        }
 
         function readArray(key) {
             const value = JSON.parse(localStorage.getItem(key) || '[]');
@@ -218,10 +248,27 @@
             document.getElementById('summaryTotal').textContent = `KES ${total.toLocaleString('en-KE')}`;
         }
         function updatePaymentOptions() {
-            const mode = 'wallet';
+            const mode = selectedPayMode();
             const confirmButton = document.getElementById('confirmButton');
+            const total = Number(document.getElementById('summaryTotal').textContent.replace(/[^\d.]/g, '')) || 0;
+            document.getElementById('mpesaPhoneField').hidden = mode !== 'mpesa';
+            document.getElementById('walletOptions').hidden = mode !== 'wallet';
+
+            if (mode === 'mpesa') {
+                if (!prowlpayLoaded) {
+                    confirmButton.textContent = 'Checking M-Pesa…';
+                    confirmButton.disabled = true;
+                } else if (!prowlpayEnabled) {
+                    document.getElementById('mpesaModeHint').textContent = 'M-Pesa STK Push is not configured on the server yet. You can pay with your KITUI FARM Wallet below.';
+                    confirmButton.textContent = 'M-Pesa unavailable';
+                    confirmButton.disabled = true;
+                } else {
+                    confirmButton.textContent = `Pay ${money(total)} with M-Pesa`;
+                    confirmButton.disabled = orderPlaced || pollingPayment || !checkoutReady;
+                }
+                return;
+            }
             if (mode === 'wallet') {
-                const total = Number(document.getElementById('summaryTotal').textContent.replace(/[^\d.]/g, '')) || 0;
                 const balanceMessage = document.getElementById('walletBalanceMessage');
                 if (!walletLoaded) {
                     balanceMessage.textContent = 'Loading your wallet balance…';
@@ -242,9 +289,11 @@
                 }
                 return;
             }
-            confirmButton.textContent = 'Pay from KITUI FARM Wallet';
+            confirmButton.textContent = 'Pay now';
             confirmButton.disabled = true;
         }
+        document.getElementById('payModeMpesa').addEventListener('change', updatePaymentOptions);
+        document.getElementById('payModeWallet').addEventListener('change', updatePaymentOptions);
         function money(value) { return `KES ${Number(value).toLocaleString('en-KE', { minimumFractionDigits:2, maximumFractionDigits:2 })}`; }
         function returnToShop() {
             if (draft && localStorage.getItem(draftKey)) {
@@ -255,6 +304,70 @@
         }
         document.getElementById('backButton').addEventListener('click', returnToShop);
 
+        async function finalizePlacedOrders(createdOrders, address, statusMessage) {
+            paymentMessage.textContent = statusMessage;
+            paymentMessage.classList.remove('error');
+            document.getElementById('confirmButton').disabled = true;
+            orderPlaced = true;
+            document.getElementById('confirmButton').textContent = 'Order paid & placed';
+            document.getElementById('backButton').textContent = 'Return to shop';
+            try {
+                const orders = readArray('kituiFarmOrders');
+                for (const order of createdOrders) {
+                    const idx = orders.findIndex(saved => saved.id === order.id);
+                    if (idx >= 0) orders[idx] = order;
+                    else orders.push(order);
+                }
+                writeArray('kituiFarmOrders', orders);
+                if (draft.source === 'cart') writeArray('kituiFarmCart', []);
+                draft.address = address;
+                localStorage.removeItem(draftKey);
+            } catch (error) {
+                paymentMessage.textContent += ` Your order is saved on the server, but this page could not update its local cache: ${error.message}`;
+            }
+            try {
+                const listingResult = await apiRequest('/api/listings');
+                writeArray('kituiFarmListings', listingResult.listings);
+            } catch (error) {
+                paymentMessage.textContent += ` Current stock could not be refreshed: ${error.message}`;
+            }
+        }
+
+        async function pollProwlpayCheckout(checkoutId, address) {
+            pollingPayment = true;
+            updatePaymentOptions();
+            try {
+                for (let attempt = 0; attempt < 40; attempt++) {
+                    await new Promise(resolve => setTimeout(resolve, 3000));
+                    const statusData = await apiRequest(`/api/pay/${encodeURIComponent(checkoutId)}/status`);
+                    if (statusData.status === 'paid') {
+                        const createdOrders = statusData.orders || [];
+                        const receipt = statusData.mpesaReceipt ? ` (M-Pesa receipt ${statusData.mpesaReceipt})` : '';
+                        await finalizePlacedOrders(
+                            createdOrders,
+                            address,
+                            `M-Pesa payment confirmed${receipt}! Order ${createdOrders.map(o => o.id).join(', ')} is now Paid and sent to the farmer.`
+                        );
+                        return;
+                    }
+                    if (statusData.status === 'failed') {
+                        draft.checkoutId = crypto.randomUUID();
+                        localStorage.setItem(draftKey, JSON.stringify(draft));
+                        paymentMessage.textContent = 'M-Pesa payment was cancelled or failed. You can try again.';
+                        paymentMessage.classList.add('error');
+                        return;
+                    }
+                }
+                paymentMessage.textContent = 'Still waiting for M-Pesa confirmation. Check your orders before trying again so you do not pay twice.';
+            } catch (error) {
+                paymentMessage.textContent = `Could not check M-Pesa status: ${error.message}. Check your orders before trying again.`;
+                paymentMessage.classList.add('error');
+            } finally {
+                pollingPayment = false;
+                updatePaymentOptions();
+            }
+        }
+
         document.getElementById('paymentForm').addEventListener('submit', async event => {
             event.preventDefault();
             paymentMessage.textContent = '';
@@ -263,7 +376,31 @@
                 const address = document.getElementById('deliveryAddress').value.trim();
                 if (!address) throw new Error('Enter a delivery address.');
                 const lines = getDraftLines();
-                const mode = 'wallet';
+                const mode = selectedPayMode();
+                if (mode === 'mpesa') {
+                    const phone = kenyanPhone(document.getElementById('mpesaPhone').value);
+                    if (!phone) throw new Error('Enter a valid Safaricom M-Pesa number (e.g. 0712 345 678).');
+                    document.getElementById('confirmButton').disabled = true;
+                    paymentMessage.textContent = `Sending M-Pesa prompt to ${phone}…`;
+                    const result = await apiRequest('/api/pay', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            checkoutId: draft.checkoutId,
+                            items: lines.map(line => ({ productId: line.product.id, quantity: line.quantity })),
+                            address,
+                            phone
+                        })
+                    });
+                    if (result.status === 'paid') {
+                        const receipt = result.mpesaReceipt ? ` (M-Pesa receipt ${result.mpesaReceipt})` : '';
+                        await finalizePlacedOrders(result.orders || [], address, `M-Pesa payment confirmed${receipt}!`);
+                        return;
+                    }
+                    paymentMessage.textContent = `M-Pesa prompt sent to ${phone}. Enter your M-Pesa PIN on your phone. Waiting for confirmation…`;
+                    await pollProwlpayCheckout(result.checkoutId || draft.checkoutId, address);
+                    return;
+                }
+
                 const paymentMethod = 'KITUI FARM Wallet';
                 const result = await apiRequest('/api/orders', {
                     method: 'POST',
@@ -276,33 +413,19 @@
                 });
                 const createdOrders = result.orders;
                 const confirmedTotal = createdOrders.reduce((sum, order) => sum + Number(order.total), 0);
-                paymentMessage.textContent = `Order ${createdOrders.map(order => order.id).join(', ')} placed for ${money(confirmedTotal)}. Your wallet payment was completed.`;
-                paymentMessage.classList.remove('error');
-                document.getElementById('confirmButton').disabled = true;
-                orderPlaced = true;
-                document.getElementById('confirmButton').textContent = 'Order placed';
-                document.getElementById('backButton').textContent = 'Return to shop';
-                try {
-                    const orders = readArray('kituiFarmOrders');
-                    for (const order of createdOrders) {
-                        if (!orders.some(saved => saved.id === order.id)) orders.push(order);
-                    }
-                    writeArray('kituiFarmOrders', orders);
-                    if (draft.source === 'cart') writeArray('kituiFarmCart', []);
-                    draft.address = address;
-                    localStorage.removeItem(draftKey);
-                } catch (error) {
-                    paymentMessage.textContent += ` Your order is saved on the server, but this page could not update its local cache: ${error.message}`;
-                }
-                try {
-                    const listingResult = await apiRequest('/api/listings');
-                    writeArray('kituiFarmListings', listingResult.listings);
-                } catch (error) {
-                    paymentMessage.textContent += ` Current stock could not be refreshed: ${error.message}`;
-                }
+                await finalizePlacedOrders(
+                    createdOrders,
+                    address,
+                    `Order ${createdOrders.map(order => order.id).join(', ')} placed for ${money(confirmedTotal)}. Your wallet payment was completed.`
+                );
             } catch (error) {
+                if (selectedPayMode() === 'mpesa' && draft) {
+                    draft.checkoutId = crypto.randomUUID();
+                    localStorage.setItem(draftKey, JSON.stringify(draft));
+                }
                 paymentMessage.textContent = error.message || 'Could not place the order.';
                 paymentMessage.classList.add('error');
+                updatePaymentOptions();
             }
         });
 
@@ -330,6 +453,17 @@
             document.getElementById('confirmButton').disabled = true;
         }
         })();
+        apiRequest('/api/prowlpay/config').then(cfg => {
+            prowlpayEnabled = Boolean(cfg && cfg.stkEnabled);
+            prowlpayLoaded = true;
+            if (!prowlpayEnabled) document.getElementById('payModeWallet').checked = true;
+            updatePaymentOptions();
+        }).catch(() => {
+            prowlpayLoaded = true;
+            prowlpayEnabled = false;
+            document.getElementById('payModeWallet').checked = true;
+            updatePaymentOptions();
+        });
         apiRequest('/api/wallet').then(wallet => {
             walletExists = Boolean(wallet.wallet && wallet.wallet.status === 'active');
             walletBalance = Number(wallet.wallet?.balance) || 0;

@@ -453,7 +453,7 @@
                 .reduce((sum, order) => sum + farmerItems(order).reduce((sub, line) => sub + line.quantity * line.price, 0), 0);
             document.getElementById('earningsMetric').textContent = `KES ${earnings.toLocaleString('en-KE')}`;
             const activeCount = listings.filter(item => item.quantity > 0).length;
-            const pendingCount = myOrders.filter(order => !['Delivered', 'Completed', 'Cancelled', 'Refunded'].includes(order.status)).length;
+            const pendingCount = myOrders.filter(order => !['Delivered', 'Completed', 'Cancelled', 'Refunded', 'Payment pending', 'Payment failed'].includes(order.status)).length;
             document.getElementById('listingsMetric').textContent = `${activeCount} ${activeCount === 1 ? 'crop' : 'crops'}`;
             document.getElementById('ordersMetric').textContent = `${pendingCount} ${pendingCount === 1 ? 'order' : 'orders'}`;
 
@@ -482,14 +482,24 @@
                     ${returnRequest.hasPhoto ? `<br><a href="${escapeHtml(returnRequest.photoUrl)}" data-return-photo>View attached photo</a>` : ''}
                     ${returnRequest.response ? `<br><small>${escapeHtml(returnRequest.response)}</small>` : ''}
                     ${returnRequest.status === 'pending' ? `<div class="actions"><button class="button small" type="button" data-review-return="approve" data-return-order="${escapeHtml(order.id)}">Approve refund</button><button class="button secondary small" type="button" data-review-return="reject" data-return-order="${escapeHtml(order.id)}">Reject</button></div>` : ''}` : '—';
+                const escrowBadge = order.paymentMethod === 'M-Pesa (ProwlPay)'
+                    ? (order.payoutReleased
+                        ? '<br><small style="color:var(--green-dark)">✓ Credited to wallet</small>'
+                        : ['Paid', 'Processing', 'Packed', 'Dispatched', 'Out for delivery', 'Delivered'].includes(current)
+                            ? '<br><small style="color:var(--muted)">Held in escrow until delivery</small>'
+                            : '')
+                    : '';
+                const confirmReleaseButton = order.paymentMethod === 'M-Pesa (ProwlPay)' && current === 'Delivered' && !order.payoutReleased
+                    ? `<button class="button small" type="button" data-confirm-delivery="${escapeHtml(order.id)}" style="margin-top:6px">Confirm delivery &amp; credit wallet</button>`
+                    : '';
                 return `<tr>
                     <td>${escapeHtml(order.id)}</td><td>${escapeHtml(orderedAt)}</td><td>${escapeHtml(order.buyerName)}</td>
                     <td>${relevant.map(line => `${escapeHtml(line.name)} × ${line.quantity} kg`).join('<br>')}</td>
-                    <td>KES ${total.toLocaleString('en-KE')}</td><td>${escapeHtml(order.paymentMethod || 'Not recorded')}</td><td>${escapeHtml(order.address)}</td>
+                    <td>KES ${total.toLocaleString('en-KE')}</td><td>${escapeHtml(order.paymentMethod || 'Not recorded')}${order.mpesaReceipt ? `<br><small>${escapeHtml(order.mpesaReceipt)}</small>` : ''}${escrowBadge}</td><td>${escapeHtml(order.address)}</td>
                     <td><span class="status-pill">${escapeHtml(current)}</span></td>
                     <td>${allowed.length > 1 ? `<select class="order-status-select" data-order="${escapeHtml(order.id)}" aria-label="Update order ${escapeHtml(order.id)} delivery status">
                         ${allowed.map(status => `<option ${status === current ? 'selected' : ''}>${status}</option>`).join('')}
-                    </select>` : '—'}</td>
+                    </select>` : '—'}${confirmReleaseButton}</td>
                     <td>${returnCell}</td>
                     <td>${relevant[0]?.productId ? `<button class="button secondary small" type="button" data-chat-buyer="${escapeHtml(order.buyerId)}" data-chat-order="${escapeHtml(order.id)}" data-chat-listing="${escapeHtml(relevant[0].productId)}">Message buyer</button>` : '—'}</td>
                 </tr>`;
@@ -906,7 +916,28 @@
             }
         });
 
-        document.getElementById('ordersBody').addEventListener('click', event => {
+        document.getElementById('ordersBody').addEventListener('click', async event => {
+            const confirmBtn = event.target.closest('[data-confirm-delivery]');
+            if (confirmBtn) {
+                const orderId = confirmBtn.dataset.confirmDelivery;
+                if (!window.confirm(`Confirm delivery for order ${orderId} and release earnings into your KITUI FARM wallet?`)) return;
+                confirmBtn.disabled = true;
+                try {
+                    const result = await apiRequest('/api/confirm-delivery', { method: 'POST', body: JSON.stringify({ orderId }) });
+                    const orders = loadData('kituiFarmOrders');
+                    const idx = orders.findIndex(item => item.id === orderId);
+                    if (idx >= 0 && result.order) orders[idx] = result.order;
+                    saveData('kituiFarmOrders', orders);
+                    render();
+                    setMessage('ordersMessage', result.creditedAmount
+                        ? `Delivery confirmed! KES ${Number(result.creditedAmount).toLocaleString('en-KE')} was credited to your wallet.`
+                        : `Delivery confirmed for order ${orderId}.`);
+                } catch (error) {
+                    confirmBtn.disabled = false;
+                    setMessage('ordersMessage', error.message || 'Could not confirm delivery.', true);
+                }
+                return;
+            }
             const review = event.target.closest('[data-review-return]');
             if (review) { reviewReturnRequest(review.dataset.returnOrder, review.dataset.reviewReturn); return; }
             const photo = event.target.closest('[data-return-photo]');

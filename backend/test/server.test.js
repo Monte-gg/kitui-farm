@@ -1036,3 +1036,161 @@ test('does not serve admin pages from the main app and restricts admin APIs to a
     assert.equal(overviewResponse.status, 200);
     assert.equal(overviewResponse.headers.get('access-control-allow-origin'), adminOrigin);
 });
+
+test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', async () => {
+    const prowlpayCalls = [];
+    const prowlpayFetch = async (url, init) => {
+        const body = JSON.parse(init.body);
+        prowlpayCalls.push({ url, body, auth: init.headers.Authorization });
+        if (url.endsWith('/stk-push')) {
+            return new Response(JSON.stringify({ success: true, transaction_id: 'PWP-STK-001' }), {
+                status: 200, headers: { 'content-type': 'application/json' }
+            });
+        }
+        if (url.endsWith('/b2c')) {
+            return new Response(JSON.stringify({ success: true, transaction_id: `PWP-B2C-${prowlpayCalls.length}` }), {
+                status: 200, headers: { 'content-type': 'application/json' }
+            });
+        }
+        return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+    };
+
+    const prevApiKey = process.env.PROWLPAY_API_KEY;
+    const prevWebhookSecret = process.env.PROWLPAY_WEBHOOK_SECRET;
+    const prevEnv = process.env.PROWLPAY_ENV;
+    process.env.PROWLPAY_API_KEY = 'pwp_test_secret_123';
+    process.env.PROWLPAY_WEBHOOK_SECRET = 'pwp_whsec_test_456';
+    process.env.PROWLPAY_ENV = 'sandbox';
+
+    const localApp = createApp({ dbPath: ':memory:', prowlpayFetch });
+    const localServer = localApp.app.listen(0, '127.0.0.1');
+    await new Promise(resolve => localServer.once('listening', resolve));
+    const localBase = `http://127.0.0.1:${localServer.address().port}`;
+
+    const req = async (p, { method = 'GET', body, cookie, headers = {} } = {}) => {
+        const h = { ...headers };
+        if (body !== undefined) h['content-type'] = 'application/json';
+        if (cookie) h.cookie = cookie;
+        const res = await fetch(`${localBase}${p}`, {
+            method, headers: h, body: body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body))
+        });
+        return { status: res.status, data: res.status === 204 ? null : await res.json(), cookie: res.headers.get('set-cookie')?.split(';', 1)[0] };
+    };
+
+    try {
+        const farmerRes = await req('/api/auth/signup', {
+            method: 'POST',
+            body: { name: 'Farmer Jane', email: 'farmerjane@gmail.com', phone: '+254711111111', role: 'farmer', password: 'StrongPass123' }
+        });
+        assert.equal(farmerRes.status, 201);
+        const buyerRes = await req('/api/auth/signup', {
+            method: 'POST',
+            body: { name: 'Buyer John', email: 'buyerjohn@gmail.com', phone: '+254722222222', role: 'buyer', password: 'StrongPass123' }
+        });
+        assert.equal(buyerRes.status, 201);
+
+        const listingRes = await req('/api/listings', {
+            method: 'POST', cookie: farmerRes.cookie,
+            body: { name: 'Kitui Mangoes', category: 'Fruits', quantity: 50, minimumOrder: 5, price: 100, location: 'Kitui Central', image: '' }
+        });
+        assert.equal(listingRes.status, 201);
+        const listingId = listingRes.data.listing.id;
+
+        // 1. Buyer pays via ProwlPay STK Push (Collect)
+        const checkoutId = crypto.randomUUID();
+        const payRes = await req('/api/pay', {
+            method: 'POST', cookie: buyerRes.cookie,
+            body: { checkoutId, items: [{ productId: listingId, quantity: 5 }], address: 'Kitui Town', phone: '0722222222' }
+        });
+        assert.equal(payRes.status, 201);
+        assert.equal(payRes.data.status, 'pending');
+        assert.equal(payRes.data.total, 500);
+        assert.equal(prowlpayCalls[0].body.amount, 500);
+        assert.equal(prowlpayCalls[0].body.phone, '254722222222');
+        const orderId = payRes.data.orders[0].id;
+
+        // 2. Webhook rejects bad signature
+        const webhookPayload = JSON.stringify({
+            event: 'payment.success',
+            data: { reference: checkoutId, transaction_id: 'PWP-STK-001', mpesa_receipt_number: 'QWE123RTY4', status: 'completed' }
+        });
+        const badSig = await req('/api/prowlpay-webhook', {
+            method: 'POST', body: webhookPayload, headers: { 'x-prowlpay-signature': 'deadbeef' }
+        });
+        assert.equal(badSig.status, 401);
+
+        // 3. Valid webhook marks order Paid (Hold in escrow; farmer wallet NOT credited yet)
+        const validSig = crypto.createHmac('sha256', process.env.PROWLPAY_WEBHOOK_SECRET).update(webhookPayload).digest('hex');
+        const okWebhook = await req('/api/prowlpay-webhook', {
+            method: 'POST', body: webhookPayload, headers: { 'x-prowlpay-signature': validSig }
+        });
+        assert.equal(okWebhook.status, 200);
+        assert.equal(okWebhook.data.status, 'paid');
+
+        // Duplicate webhook is ignored idempotently
+        const dupWebhook = await req('/api/prowlpay-webhook', {
+            method: 'POST', body: webhookPayload, headers: { 'x-prowlpay-signature': validSig }
+        });
+        assert.equal(dupWebhook.status, 200);
+        assert.equal(dupWebhook.data.duplicate, true);
+
+        const statusCheck = await req(`/api/pay/${checkoutId}/status`, { cookie: buyerRes.cookie });
+        assert.equal(statusCheck.data.status, 'paid');
+        assert.equal(statusCheck.data.mpesaReceipt, 'QWE123RTY4');
+        assert.equal(statusCheck.data.orders[0].status, 'Paid');
+        assert.equal(statusCheck.data.orders[0].payoutReleased, false);
+
+        // 4. Confirm delivery -> Releases KES 500 to farmer wallet, prevents double credit
+        const confirm1 = await req('/api/confirm-delivery', {
+            method: 'POST', cookie: buyerRes.cookie, body: { orderId }
+        });
+        assert.equal(confirm1.status, 200);
+        assert.equal(confirm1.data.released, true);
+        assert.equal(confirm1.data.creditedAmount, 500);
+
+        const confirm2 = await req('/api/confirm-delivery', {
+            method: 'POST', cookie: buyerRes.cookie, body: { orderId }
+        });
+        assert.equal(confirm2.status, 200);
+        assert.equal(confirm2.data.alreadyReleased, true);
+
+        const farmerWallet = await req('/api/wallet', { cookie: farmerRes.cookie });
+        assert.equal(farmerWallet.data.wallet.balance, 500);
+
+        // 5. Farmer withdraws KES 300 via ProwlPay B2C
+        const withdrawRes = await req('/api/withdraw', {
+            method: 'POST', cookie: farmerRes.cookie,
+            body: { amount: 300, phone: '0711111111', idempotencyKey: crypto.randomUUID() }
+        });
+        assert.equal(withdrawRes.status, 201);
+        assert.equal(withdrawRes.data.operation.status, 'completed');
+        const farmerWalletAfter = await req('/api/wallet', { cookie: farmerRes.cookie });
+        assert.equal(farmerWalletAfter.data.wallet.balance, 200);
+
+        // 6. Second order refunded before release via ProwlPay B2C
+        const checkout2 = crypto.randomUUID();
+        const pay2 = await req('/api/pay', {
+            method: 'POST', cookie: buyerRes.cookie,
+            body: { checkoutId: checkout2, items: [{ productId: listingId, quantity: 5 }], address: 'Kitui Town', phone: '0722222222' }
+        });
+        assert.equal(pay2.status, 201);
+        const order2Id = pay2.data.orders[0].id;
+        const wh2 = JSON.stringify({ event: 'payment.success', data: { reference: checkout2, mpesa_receipt_number: 'QWE999ZZZ1', status: 'paid' } });
+        const sig2 = crypto.createHmac('sha256', process.env.PROWLPAY_WEBHOOK_SECRET).update(wh2).digest('hex');
+        assert.equal((await req('/api/prowlpay-webhook', { method: 'POST', body: wh2, headers: { 'x-prowlpay-signature': sig2 } })).status, 200);
+
+        const refundRes = await req('/api/refund', {
+            method: 'POST', cookie: farmerRes.cookie,
+            body: { orderId: order2Id, reason: 'Buyer requested return' }
+        });
+        assert.equal(refundRes.status, 200);
+        assert.equal(refundRes.data.refunded, true);
+        assert.equal(refundRes.data.order.status, 'Refunded');
+    } finally {
+        await new Promise((resolve, reject) => localServer.close(err => err ? reject(err) : resolve()));
+        await localApp.db.close();
+        if (prevApiKey === undefined) delete process.env.PROWLPAY_API_KEY; else process.env.PROWLPAY_API_KEY = prevApiKey;
+        if (prevWebhookSecret === undefined) delete process.env.PROWLPAY_WEBHOOK_SECRET; else process.env.PROWLPAY_WEBHOOK_SECRET = prevWebhookSecret;
+        if (prevEnv === undefined) delete process.env.PROWLPAY_ENV; else process.env.PROWLPAY_ENV = prevEnv;
+    }
+});

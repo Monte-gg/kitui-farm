@@ -88,6 +88,15 @@ services:
       # true: pay withdrawals automatically. false: an administrator starts each payout.
       - key: DARAJA_AUTO_PAYOUT
         value: "false"
+      # ProwlPay M-Pesa STK Push, Webhooks, and B2C Payouts
+      - key: PROWLPAY_ENV
+        value: production
+      - key: PROWLPAY_API_KEY
+        sync: false
+      - key: PROWLPAY_WEBHOOK_SECRET
+        sync: false
+      - key: PROWLPAY_PLATFORM_FEE_PERCENT
+        value: "0"
 
   - type: web
     name: kitui-farm-admin
