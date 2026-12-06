@@ -3,7 +3,7 @@
     if (!script) return;
     const style = document.createElement('link');
     style.rel = 'stylesheet';
-    style.href = new URL('subpage-nav.css?v=4', script.src).href;
+    style.href = new URL('subpage-nav.css?v=5', script.src).href;
     document.head.append(style);
 
     const header = document.querySelector('header');
@@ -17,16 +17,18 @@
     try {
         session = JSON.parse(sessionStorage.getItem('kituiFarmSession') || localStorage.getItem('kituiFarmSession') || 'null');
     } catch { /* use the customer dashboard as the signed-out fallback */ }
-    const role = session?.role === 'farmer' ? 'farmer' : 'buyer';
-    const profileHref = session?.userId ? `profile.html?accountId=${encodeURIComponent(session.userId)}` : 'profile.html';
-    const dashboardUrl = role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
-    const dashboardLabel = role === 'farmer' ? 'Farmer dashboard' : 'Customer dashboard';
+    const role = session?.role === 'farmer' ? 'farmer' : session?.role === 'buyer' ? 'buyer' : 'guest';
+    const profileHref = session?.userId ? `profile.html?accountId=${encodeURIComponent(session.userId)}` : 'login.html';
+    const dashboardUrl = role === 'farmer' ? 'farmer-dashboard.html' : role === 'buyer' ? 'buyer-dashboard.html' : 'guest-dashboard.html';
+    const dashboardLabel = role === 'farmer' ? 'Farmer dashboard' : role === 'buyer' ? 'Customer dashboard' : 'Explore Marketplace';
 
     header.classList.add('kf-subpage-header');
     const back = container.querySelector('.kf-back-button') || document.createElement('button');
     const menuWrap = container.querySelector('.kf-menu-wrap') || document.createElement('div');
     for (const child of [...container.children]) {
-        if (![brand, back, menuWrap].includes(child)) child.classList.add('kf-legacy-controls');
+        if (![brand, back, menuWrap].includes(child) && !child.hasAttribute('data-keep-nav')) {
+            child.classList.add('kf-legacy-controls');
+        }
     }
 
     back.className = 'kf-back-button';
@@ -42,8 +44,8 @@
     const toggle = menuWrap.querySelector('.kf-menu-button') || document.createElement('button');
     toggle.className = 'kf-menu-button';
     toggle.type = 'button';
-    if (!toggle.textContent.trim()) toggle.textContent = '⋮';
-    toggle.setAttribute('aria-label', 'Open KITUI FARM features');
+    toggle.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="20" y2="17"></line></svg>';
+    toggle.setAttribute('aria-label', 'Open menu');
     toggle.setAttribute('aria-haspopup', 'true');
     toggle.setAttribute('aria-expanded', 'false');
     const menu = menuWrap.querySelector('.kf-feature-menu') || document.createElement('nav');
@@ -77,13 +79,13 @@
     function closeMenu() {
         menu.hidden = true;
         toggle.setAttribute('aria-expanded', 'false');
-        toggle.setAttribute('aria-label', 'Open KITUI FARM features');
+        toggle.setAttribute('aria-label', 'Open menu');
     }
     toggle.addEventListener('click', () => {
         const open = menu.hidden;
         menu.hidden = !open;
         toggle.setAttribute('aria-expanded', String(open));
-        toggle.setAttribute('aria-label', open ? 'Close KITUI FARM features' : 'Open KITUI FARM features');
+        toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
     });
     menu.addEventListener('click', event => {
         if (event.target.closest('a')) closeMenu();

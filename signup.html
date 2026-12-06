@@ -210,6 +210,74 @@
         .signup-cta a:hover {
             text-decoration: underline;
         }
+        .terms-link {
+            color: #08723d;
+            font-weight: 700;
+            text-decoration: underline;
+            cursor: pointer;
+            background: none;
+            border: 0;
+            padding: 0;
+            font: inherit;
+        }
+        .terms-link:hover { color: #17472c; }
+        dialog.terms-modal {
+            width: min(560px, calc(100% - 28px));
+            max-height: 85vh;
+            padding: 0;
+            border: 1px solid #e5dcc6;
+            border-radius: 16px;
+            background: #ffffff;
+            color: #342718;
+            box-shadow: 0 18px 48px rgba(23, 71, 44, .24);
+        }
+        dialog.terms-modal::backdrop { background: rgba(15, 32, 18, .52); }
+        .terms-modal-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 18px 22px;
+            border-bottom: 1px solid #e5dcc6;
+            background: #fbf8ed;
+        }
+        .terms-modal-head h2 { margin: 0; color: #17472c; font-size: 19px; }
+        .terms-modal-body {
+            padding: 18px 22px;
+            max-height: 55vh;
+            overflow-y: auto;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #465345;
+        }
+        .terms-modal-body h3 { margin: 14px 0 4px; color: #17472c; font-size: 15px; }
+        .terms-modal-body h3:first-child { margin-top: 0; }
+        .terms-modal-body p { margin: 0 0 8px; }
+        .terms-modal-foot {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            padding: 14px 22px;
+            border-top: 1px solid #e5dcc6;
+            background: #fbf8ed;
+        }
+        .terms-modal-btn {
+            min-height: 40px;
+            padding: 8px 16px;
+            border-radius: 9px;
+            border: 1px solid #d5ccb6;
+            background: #ffffff;
+            color: #342718;
+            font: inherit;
+            font-size: 14px;
+            font-weight: 650;
+            cursor: pointer;
+        }
+        .terms-modal-btn.primary {
+            border-color: #08723d;
+            background: #08723d;
+            color: #ffffff;
+        }
         .phone-input {
             display: flex;
             align-items: center;
@@ -302,7 +370,7 @@
             <div class="form-options">
                 <div class="terms-checkbox">
                     <input type="checkbox" id="terms" name="terms" required>
-                    <label for="terms">I agree to the Terms and Conditions</label>
+                    <label for="terms">I agree to the <a href="#terms" class="terms-link" id="openTermsLink">Terms and Conditions</a></label>
                 </div>
                 <div class="remember-me-wrapper">
                     <input type="checkbox" id="remember" name="remember">
@@ -321,6 +389,61 @@
 
 
     </main>
+    <dialog class="terms-modal" id="termsModal" aria-labelledby="termsModalTitle">
+        <div class="terms-modal-head">
+            <h2 id="termsModalTitle">KITUI FARM Terms &amp; Conditions</h2>
+            <button type="button" class="terms-modal-btn" id="closeTermsTop" aria-label="Close terms">&times;</button>
+        </div>
+        <div class="terms-modal-body">
+            <h3>1. Marketplace Role</h3>
+            <p>KITUI FARM connects Kitui farmers directly with buyers for fresh agricultural produce. Farmers are responsible for accurate crop descriptions, pricing, stock availability, and timely delivery.</p>
+            <h3>2. Accounts &amp; Security</h3>
+            <p>You agree to provide accurate name, Gmail address, and Kenyan phone number details and to keep your password confidential. Accounts may be suspended for fraudulent activity.</p>
+            <h3>3. M-Pesa Payments &amp; Escrow Protection</h3>
+            <p>Buyer payments made via M-Pesa STK Push are held safely in escrow until delivery is confirmed. A tiered M-Pesa service fee (KES 5–35) applies to M-Pesa deposits and checkouts.</p>
+            <h3>4. Farmer Payouts &amp; Withdrawals</h3>
+            <p>When delivery is confirmed, 97% of the crop subtotal (after a 3% platform success fee) is credited to the farmer's KITUI FARM Wallet. M-Pesa withdrawals are free (KES 0 fee) with a KES 200 minimum.</p>
+            <h3>5. Cancellations &amp; Returns</h3>
+            <p>Orders may be cancelled before dispatch or refunded prior to escrow release in line with our return review process. For assistance, contact Customer Service at 0114 583 373.</p>
+        </div>
+        <div class="terms-modal-foot">
+            <button type="button" class="terms-modal-btn" id="closeTermsBtn">Close</button>
+            <button type="button" class="terms-modal-btn primary" id="acceptTermsBtn">I Agree</button>
+        </div>
+    </dialog>
+    <script>
+        (function () {
+            const modal = document.getElementById('termsModal');
+            const openLink = document.getElementById('openTermsLink');
+            const closeBtn = document.getElementById('closeTermsBtn');
+            const closeTop = document.getElementById('closeTermsTop');
+            const acceptBtn = document.getElementById('acceptTermsBtn');
+            const termsCheckbox = document.getElementById('terms');
+            if (!modal || !openLink) return;
+            openLink.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (typeof modal.showModal === 'function') modal.showModal();
+                else modal.setAttribute('open', 'open');
+            });
+            const closeModal = () => {
+                if (typeof modal.close === 'function') modal.close();
+                else modal.removeAttribute('open');
+            };
+            closeBtn.addEventListener('click', closeModal);
+            closeTop.addEventListener('click', closeModal);
+            modal.addEventListener('click', (event) => {
+                if (event.target === modal) closeModal();
+            });
+            acceptBtn.addEventListener('click', () => {
+                if (termsCheckbox) {
+                    termsCheckbox.checked = true;
+                    termsCheckbox.dispatchEvent(new Event('change'));
+                }
+                closeModal();
+            });
+        })();
+    </script>
     <script>
         const signupForm = document.getElementById('signupForm');
         const signupEmail = document.getElementById('email');

@@ -32,21 +32,23 @@
         .steps { display:grid; gap:12px; margin:14px 0 0; padding:0; list-style:none; }
         .steps li { display:flex; align-items:flex-start; gap:11px; color:var(--muted); }
         .step { display:grid; place-items:center; width:27px; height:27px; flex:0 0 27px; border-radius:50%; background:#e5f0d8; color:var(--dark); font-size:13px; font-weight:750; }
-        .closing { margin-top:22px; padding:24px; border-radius:14px; background:var(--dark); color:#fff; }
-        .closing h2 { margin:0 0 5px; font-size:21px; }
-        .closing p { margin:0 0 16px; color:#e3eddf; }
+        .closing { margin-top:22px; padding:26px 24px; border-radius:14px; background:#17472c !important; color:#ffffff !important; }
+        .closing h2 { margin:0 0 6px; font-size:22px; color:#ffffff !important; }
+        .closing p { margin:0 0 18px; color:#e8f4e4 !important; }
+        .closing .button.primary { background:#fff2c7 !important; border-color:#fff2c7 !important; color:#17472c !important; font-weight:750; }
+        .closing .button.primary:hover { filter:brightness(.95); }
         @media(max-width:600px) { .topbar-inner { min-height:64px; flex-wrap:wrap; padding:8px 0; } .brand { font-size:15px; } .nav { justify-content:flex-end; } .button { min-height:36px; padding:7px 10px; font-size:13px; } main { padding-top:30px; } .sections { grid-template-columns:1fr; } .card { padding:20px; } }
     </style>
     <script src="site-only.js?v=2" defer></script>
     <script defer src="update-notification.js?v=5"></script>
-    <script defer src="subpage-nav.js?v=4"></script>
+    <script defer src="subpage-nav.js?v=5"></script>
     <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
     <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
     <script src="brand.js?v=6" defer></script>
     <link rel="stylesheet" href="mobile-layout.css?v=2">
 </head>
 <body>
-    <header class="topbar"><div class="topbar-inner"><a class="brand" id="brandLink" href="login.html">🌱 KITUI FARM</a><nav class="nav" id="mainNav" aria-label="Main navigation"><a class="button" id="backLink" href="#">← Back</a><a class="button" href="customer-service.html">Customer service</a><a class="button" id="loginLink" href="login.html">Log in</a><a class="button primary" id="joinLink" href="signup.html">Join KITUI FARM</a></nav></div></header>
+    <header class="topbar"><div class="topbar-inner"><a class="brand" id="brandLink" href="guest-dashboard.html">🌱 KITUI FARM</a><nav class="nav" id="mainNav" data-keep-nav aria-label="Main navigation"><a class="button" href="customer-service.html">Customer service</a><a class="button" id="loginLink" href="login.html">Log in</a><a class="button primary" id="joinLink" href="signup.html">Join KITUI FARM</a></nav></div></header>
     <main>
         <section class="hero">
             <p class="eyebrow">About us</p>
@@ -62,24 +64,15 @@
         <section class="closing"><h2>Explore local produce with KITUI FARM</h2><p>Join as a farmer or sign in to browse the marketplace.</p><a class="button primary" href="signup.html">Create an account</a></section>
     </main>
     <script>
-        const backLink = document.getElementById('backLink');
-        backLink.addEventListener('click', event => {
-            if (backLink.getAttribute('href') === '#') {
-                event.preventDefault();
-                if (history.length > 1) history.back();
-                else location.href = 'login.html';
-            }
-        });
-
+        let signedInDetected = false;
         function showDashboardBack(role) {
             if (!['buyer', 'farmer'].includes(role)) return;
+            signedInDetected = true;
             const dashboard = role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
             document.getElementById('brandLink').href = dashboard;
-            backLink.href = dashboard;
-            backLink.textContent = '← Back to dashboard';
-            backLink.classList.add('primary');
             document.getElementById('loginLink').hidden = true;
-            document.getElementById('joinLink').hidden = true;
+            document.getElementById('joinLink').href = dashboard;
+            document.getElementById('joinLink').textContent = 'My Dashboard';
             const closingLink = document.querySelector('.closing a');
             closingLink.href = dashboard;
             closingLink.textContent = 'Back to my dashboard';
@@ -91,12 +84,12 @@
             const account = Array.isArray(users) && session ? users.find(user => user.id === session.userId && user.role === session.role) : null;
             if (account) showDashboardBack(account.role);
             else if (session && session.userId) showDashboardBack(session.role);
-        } catch (error) { /* the visible Back link remains available */ }
+        } catch (error) { /* public navigation links remain available */ }
 
-        if (backLink.textContent === '← Back') {
+        if (!signedInDetected) {
             fetch('/api/auth/me').then(response => response.ok ? response.json() : null).then(result => {
                 if (result && result.user) showDashboardBack(result.user.role);
-            }).catch(() => { /* public Back and sign-in links remain available offline */ });
+            }).catch(() => { /* public navigation links remain available offline */ });
         }
     </script>
 </body>

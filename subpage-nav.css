@@ -18,6 +18,8 @@ header.kf-subpage-header {
 
 .kf-subpage-header .kf-legacy-controls { display: none !important; }
 .kf-subpage-header .brand { flex: 0 1 auto; }
+.kf-subpage-header [data-keep-nav] { display: flex !important; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.kf-subpage-header [data-keep-nav] + .kf-menu-wrap { margin-left: 0; }
 
 .kf-back-button,
 .kf-menu-button {
@@ -40,7 +42,8 @@ header.kf-subpage-header {
 .kf-back-button { gap: 7px; margin-right: 2px; }
 .kf-back-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .kf-menu-wrap { position: relative; flex: 0 0 auto; margin-left: auto; }
-.kf-menu-button { width: 44px; padding: 0; font-size: 25px; line-height: 1; }
+.kf-menu-button { width: 44px; padding: 0; }
+.kf-menu-button svg { width: 20px; height: 20px; display: block; flex-shrink: 0; }
 .kf-back-button:hover,
 .kf-menu-button:hover,
 .kf-menu-button[aria-expanded="true"] { border-color: var(--green, #08723d); background: var(--green-light, #e5f0d8); color: var(--deep, #17472c); }
@@ -76,9 +79,11 @@ header.kf-subpage-header {
 .kf-feature-menu a:hover { background: var(--green-light, #e5f0d8); color: var(--deep, #17472c); }
 .kf-feature-menu [hidden] { display: none !important; }
 
-@media (max-width: 560px) {
+@media (max-width: 768px) {
     .kf-subpage-header .topbar-inner,
-    .kf-subpage-header .bar { min-height: 62px; gap: 7px; }
+    .kf-subpage-header .bar { flex-wrap: wrap; padding: 8px 0; min-height: 62px; gap: 7px; }
+    .kf-subpage-header [data-keep-nav] { order: 4; width: 100%; margin-left: 0; justify-content: flex-start; }
+    .kf-subpage-header [data-keep-nav] + .kf-menu-wrap { margin-left: auto; }
     .kf-back-button { min-width: 40px; min-height: 40px; padding: 7px 9px; font-size: 13px; }
     .kf-menu-button { min-width: 40px; min-height: 40px; }
 }

@@ -97,6 +97,34 @@
         }
         .btn-login:hover { background: #17472c; }
         .signup-cta { margin-top: 20px; text-align: center; color: #666; font-size: 14px; }
+        .logout-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 20px;
+            padding: 12px 14px;
+            border: 1px solid #b8d8ab;
+            border-left: 4px solid #08723d;
+            border-radius: 10px;
+            background: #e5f0d8;
+            color: #17472c;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        .logout-banner[hidden] { display: none !important; }
+        .logout-banner-close {
+            flex: 0 0 auto;
+            border: 0;
+            background: transparent;
+            color: #17472c;
+            font-size: 18px;
+            line-height: 1;
+            padding: 4px 6px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .logout-banner-close:hover { background: rgba(23, 71, 44, .1); }
         @media (max-width: 480px) { .container { padding: 28px 22px; } }
 </style>
     <script src="site-only.js?v=2" defer></script>
@@ -109,6 +137,10 @@
 <body>
     <main class="container">
         <h1>KITUI FARM</h1>
+        <div class="logout-banner" id="logoutBanner" role="status" aria-live="polite" hidden>
+            <span>You have been logged out.</span>
+            <button type="button" class="logout-banner-close" id="closeLogoutBanner" aria-label="Dismiss logout notice">&times;</button>
+        </div>
         <form id="loginForm" novalidate>
             <div class="form-group">
                 <label for="identifier">Gmail address or Kenyan phone number</label>
@@ -152,6 +184,18 @@
         const formStatus = document.getElementById('formStatus');
 
         const loginNotice = new URLSearchParams(window.location.search);
+        const logoutBanner = document.getElementById('logoutBanner');
+        if (loginNotice.get('loggedOut') === '1' && logoutBanner) {
+            logoutBanner.hidden = false;
+            try {
+                const cleanUrl = new URL(window.location.href);
+                cleanUrl.searchParams.delete('loggedOut');
+                window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+            } catch (_) {}
+        }
+        document.getElementById('closeLogoutBanner')?.addEventListener('click', () => {
+            if (logoutBanner) logoutBanner.hidden = true;
+        });
         if (loginNotice.get('accountDeleted') === '1') {
             formStatus.textContent = loginNotice.get('emailSent') === '1'
                 ? 'Your account was permanently deleted. A confirmation email has been sent.'
@@ -220,17 +264,28 @@
             event.preventDefault();
             formStatus.textContent = '';
             const value = identifierInput.value.trim();
-            const isEmail = value.includes('@');
+            const isEmpty = value.length === 0;
+            const looksLikeEmail = value.includes('@') || /[a-zA-Z]/.test(value);
+            const looksLikePhone = !looksLikeEmail && /^[+\d\s\-()]+$/.test(value);
             const phoneDigits = normalizeKenyanPhone(value);
-            const validPhone = /^[17]\d{8}$/.test(phoneDigits);
-            const validIdentifier = isEmail ? isGmailAddress(value) : validPhone;
+            const validPhone = looksLikePhone && /^[17]\d{8}$/.test(phoneDigits);
+            const validEmail = looksLikeEmail && isGmailAddress(value);
+            const validIdentifier = !isEmpty && (looksLikeEmail ? validEmail : validPhone);
             const validPassword = passwordInput.value.length > 0;
 
-            setError('identifierError', validIdentifier ? '' : isEmail
-                ? 'Please enter a valid @gmail.com address.'
-                : 'Enter a valid Kenyan number: 9 digits after +254, starting with 7 or 1.');
+            let identifierMessage = '';
+            if (isEmpty) {
+                identifierMessage = 'Please enter your Gmail address or Kenyan phone number.';
+            } else if (looksLikeEmail && !validEmail) {
+                identifierMessage = 'Please enter a valid @gmail.com address.';
+            } else if (!validPhone) {
+                identifierMessage = 'Enter a valid Kenyan number: 9 digits after +254, starting with 7 or 1.';
+            }
+
+            setError('identifierError', identifierMessage);
             setError('passwordError', validPassword ? '' : 'Please enter your password.');
             if (!validIdentifier || !validPassword) return;
+            const isEmail = looksLikeEmail;
 
             try {
                 const response = await fetch('/api/auth/login', {

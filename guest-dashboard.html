@@ -65,6 +65,12 @@
         .charge-item strong { display: block; color: var(--green-dark); font-size: 14px; }
         .charge-item span { color: var(--muted); font-size: 12.5px; }
         .status-msg { color: var(--muted); font-size: 14px; padding: 14px 0; }
+        .empty-state { padding: 28px 22px; border: 1px dashed var(--line); border-radius: 16px; background: var(--surface); text-align: center; }
+        .empty-state h3 { margin: 0 0 8px; color: var(--green-dark); font-size: 20px; }
+        .empty-state p { margin: 0 auto 18px; max-width: 52ch; color: var(--muted); font-size: 14px; }
+        .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+        .preview-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 11px 14px; border: 1px solid #d5e4cc; border-radius: 11px; background: var(--green-light); color: var(--green-dark); font-size: 13px; font-weight: 600; }
+        .preview-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #fff2c7; color: #5b4108; font-size: 10px; font-weight: 800; text-transform: uppercase; vertical-align: middle; }
         dialog.gate-dialog { max-width: 420px; width: calc(100% - 28px); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
         dialog.gate-dialog::backdrop { background: rgba(15, 32, 18, .48); }
         dialog.gate-dialog h2 { margin: 0 0 8px; color: var(--green-dark); font-size: 20px; }
@@ -123,6 +129,18 @@
                 </div>
             </div>
             <p class="status-msg" id="listingsStatus">Loading fresh produce listings…</p>
+            <div class="preview-banner" id="previewBanner" hidden>
+                <span>Showing sample Kitui marketplace listings (Preview Mode). Real farmer listings will appear here automatically once posted.</span>
+                <a class="button primary" href="signup.html" style="min-height:34px;padding:5px 12px;font-size:12.5px">List Your Produce</a>
+            </div>
+            <div class="empty-state" id="emptyState" hidden>
+                <h3>No live farm listings posted yet</h3>
+                <p>Are you a Kitui farmer with fresh produce ready to sell? Create a free farmer account to list your crops and start receiving M-Pesa orders today.</p>
+                <div class="empty-actions">
+                    <a class="button primary" href="signup.html">Sign Up as a Farmer</a>
+                    <button class="button" type="button" id="showSampleBtn">Preview Sample Marketplace</button>
+                </div>
+            </div>
             <div class="grid" id="listingsGrid"></div>
         </section>
 
@@ -178,6 +196,16 @@
     <script>
         let allListings = [];
         let activeCategory = 'All';
+        let showingSamplePreview = false;
+
+        const SAMPLE_PREVIEW_LISTINGS = [
+            { id: 'sample-ndengu', sellerName: 'Samuel Mutua', name: 'Green Grams (Ndengu)', category: 'Grains & Pulses', quantity: 420, minimumOrder: 10, price: 180, location: 'Mutomo, Kitui South', image: '', isSample: true },
+            { id: 'sample-mangoes', sellerName: 'Grace Nduku', name: 'Ripe Kitui Mangoes', category: 'Fruits', quantity: 160, minimumOrder: 5, price: 90, location: 'Kitui Central', image: '', isSample: true },
+            { id: 'sample-watermelon', sellerName: 'Peter Muli', name: 'Sweet Watermelon', category: 'Fruits', quantity: 700, minimumOrder: 20, price: 55, location: 'Mwingi', image: '', isSample: true },
+            { id: 'sample-cassava', sellerName: 'Mary Kilonzo', name: 'Fresh Cassava', category: 'Roots & Tubers', quantity: 250, minimumOrder: 15, price: 75, location: 'Mutomo', image: '', isSample: true },
+            { id: 'sample-tomatoes', sellerName: 'David Musau', name: 'Garden Tomatoes', category: 'Vegetables', quantity: 85, minimumOrder: 5, price: 110, location: 'Kitui Central', image: '', isSample: true },
+            { id: 'sample-beans', sellerName: 'Lilian Wambua', name: 'Rose Coco Beans', category: 'Grains & Pulses', quantity: 300, minimumOrder: 25, price: 210, location: 'Mwingi North', image: '', isSample: true }
+        ];
 
         // If already signed in, show quick return button to their dashboard
         try {
@@ -204,15 +232,27 @@
 
         function renderListings() {
             const query = document.getElementById('searchInput').value.trim().toLowerCase();
-            const filtered = allListings.filter(item => {
+            const sourceList = showingSamplePreview ? SAMPLE_PREVIEW_LISTINGS : allListings;
+            const filtered = sourceList.filter(item => {
                 const matchesCat = activeCategory === 'All' || item.category === activeCategory;
                 const matchesQuery = !query || `${item.name} ${item.sellerName} ${item.category} ${item.location}`.toLowerCase().includes(query);
                 return matchesCat && matchesQuery;
             });
             const status = document.getElementById('listingsStatus');
+            const emptyState = document.getElementById('emptyState');
+            const previewBanner = document.getElementById('previewBanner');
             const grid = document.getElementById('listingsGrid');
+
+            previewBanner.hidden = !showingSamplePreview;
+            if (!sourceList.length) {
+                status.hidden = true;
+                emptyState.hidden = false;
+                grid.innerHTML = '';
+                return;
+            }
+            emptyState.hidden = true;
             if (!filtered.length) {
-                status.textContent = allListings.length ? 'No produce matches your search filter.' : 'No active listings available right now.';
+                status.textContent = 'No produce matches your search filter. Try another category or keyword.';
                 status.hidden = false;
                 grid.innerHTML = '';
                 return;
@@ -222,7 +262,7 @@
                 <article class="card">
                     <div class="thumb">${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy">` : (item.hasVideo ? '▶' : iconFor(item.category))}</div>
                     <div class="card-body">
-                        <span class="cat">${escapeHtml(item.category)}</span>
+                        <span class="cat">${escapeHtml(item.category)}${item.isSample ? '<span class="preview-tag">Sample</span>' : ''}</span>
                         <h3>${escapeHtml(item.name)}</h3>
                         <p class="meta">Farmer: ${escapeHtml(item.sellerName)} · ${escapeHtml(item.location)}</p>
                         <p class="meta">Available: ${Number(item.quantity).toLocaleString('en-KE')} kg · Min order ${Number(item.minimumOrder)} kg</p>
@@ -235,6 +275,11 @@
                 </article>
             `).join('');
         }
+
+        document.getElementById('showSampleBtn').addEventListener('click', () => {
+            showingSamplePreview = true;
+            renderListings();
+        });
 
         document.getElementById('searchInput').addEventListener('input', renderListings);
         document.getElementById('categoryPills').addEventListener('click', event => {
@@ -261,14 +306,15 @@
             gateDialog.showModal();
         });
 
-        fetch('/api/public/listings')
+        fetch('/api/public/listings', { cache: 'no-store' })
             .then(res => res.ok ? res.json() : Promise.reject(new Error('Could not load marketplace listings.')))
             .then(data => {
                 allListings = Array.isArray(data.listings) ? data.listings : [];
                 renderListings();
             })
             .catch(() => {
-                document.getElementById('listingsStatus').textContent = 'Live listings are temporarily unavailable. You can still sign up or log in above.';
+                allListings = [];
+                renderListings();
             });
     </script>
 </body>
