@@ -960,6 +960,38 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         assert.equal(depTx.amount, 500);
         assert.match(depTx.description, /M-Pesa service fee KES 10\.00/);
         assert.match(depTx.description, /Total paid KES 510\.00/);
+
+        // 8. Cancelling a pending wallet deposit cancels it in the system
+        const pendingDep = await req('/api/wallet/mpesa/deposits/stk', {
+            method: 'POST', cookie: buyerRes.cookie,
+            body: { amount: 100, phone: '0722222222', idempotencyKey: crypto.randomUUID() }
+        });
+        assert.equal(pendingDep.status, 201);
+        const cancelDep = await req(`/api/wallet/operations/${pendingDep.data.operation.id}/cancel`, {
+            method: 'POST', cookie: buyerRes.cookie, body: {}
+        });
+        assert.equal(cancelDep.status, 200);
+        assert.equal(cancelDep.data.cancelled, true);
+
+        // 9. Cancelling a pending ProwlPay checkout cancels the order and restores stock;
+        //    farmer deleting an order deletes it for both farmer and buyer
+        const checkout3 = crypto.randomUUID();
+        const pay3 = await req('/api/pay', {
+            method: 'POST', cookie: buyerRes.cookie,
+            body: { checkoutId: checkout3, items: [{ productId: listingId, quantity: 5 }], address: 'Kitui Town', phone: '0722222222' }
+        });
+        assert.equal(pay3.status, 201);
+        const order3Id = pay3.data.orders[0].id;
+        const cancelPay3 = await req(`/api/pay/${checkout3}/cancel`, { method: 'POST', cookie: buyerRes.cookie, body: {} });
+        assert.equal(cancelPay3.status, 200);
+        assert.equal(cancelPay3.data.cancelled, true);
+
+        const farmerDeleteRes = await req(`/api/orders/${order3Id}`, { method: 'DELETE', cookie: farmerRes.cookie });
+        assert.equal(farmerDeleteRes.status, 204);
+        const farmerOrdersAfter = await req('/api/orders', { cookie: farmerRes.cookie });
+        const buyerOrdersAfter = await req('/api/orders/purchases', { cookie: buyerRes.cookie });
+        assert.equal(farmerOrdersAfter.data.orders.some(o => o.id === order3Id), false);
+        assert.equal(buyerOrdersAfter.data.orders.some(o => o.id === order3Id), false);
     } finally {
         await new Promise((resolve, reject) => localServer.close(err => err ? reject(err) : resolve()));
         await localApp.db.close();

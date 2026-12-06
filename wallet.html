@@ -174,7 +174,10 @@
                     : item.paymentReference ? `Reference ${escapeHtml(item.paymentReference)} · ` : '';
                 const destination = details.phone || details.payerPhone;
                 const reason = details.mpesaResultDescription || details.mpesaInitiationError || details.error || '';
-                return `<div class="entry"><span>${escapeHtml(item.type)} · ${escapeHtml(channel)}${destination ? ` · ${escapeHtml(destination)}` : ''}<small>${reference}${new Date(item.createdAt).toLocaleString('en-KE')}${reason ? ` · ${escapeHtml(reason)}` : ''}</small></span><span class="amount">${money(item.amount)}<small class="status ${escapeHtml(item.status)}">${escapeHtml(state)}</small></span></div>`;
+                const cancelBtn = ['pending', 'processing'].includes(item.status)
+                    ? ` <button class="button danger" type="button" data-cancel-op="${escapeHtml(item.id)}" style="min-height:30px;padding:4px 10px;font-size:12px;margin-left:6px">Cancel</button>`
+                    : '';
+                return `<div class="entry"><span>${escapeHtml(item.type)} · ${escapeHtml(channel)}${destination ? ` · ${escapeHtml(destination)}` : ''}<small>${reference}${new Date(item.createdAt).toLocaleString('en-KE')}${reason ? ` · ${escapeHtml(reason)}` : ''}</small></span><span class="amount">${money(item.amount)}<small class="status ${escapeHtml(item.status)}">${escapeHtml(state)}</small>${cancelBtn}</span></div>`;
             }).join('') : '<p class="empty">No deposit or withdrawal requests yet.</p>';
         }
         async function loadWallet() { const data = await apiRequest('/api/wallet'); renderWallet(data); }
@@ -396,6 +399,21 @@
             try{await apiRequest('/api/wallet/close',{method:'POST',body:JSON.stringify({password:$('closePassword').value,confirmation:$('closeConfirmation').value})});setMessage('closeMessage','Wallet closed. You can reopen it from this page using your account password.');await loadWallet();}
             catch(error){setMessage('closeMessage',error.message,true);}finally{button.disabled=false;}
         });
+        $('operations').addEventListener('click', async event => {
+            const btn = event.target.closest('button[data-cancel-op]');
+            if (!btn) return;
+            if (!window.confirm('Cancel this pending transaction in the system?')) return;
+            btn.disabled = true;
+            try {
+                await apiRequest(`/api/wallet/operations/${encodeURIComponent(btn.dataset.cancelOp)}/cancel`, { method: 'POST', body: '{}' });
+                await loadWallet();
+                setMessage('depositMessage', 'Transaction cancelled in the system.');
+            } catch (error) {
+                setMessage('depositMessage', error.message || 'Could not cancel transaction.', true);
+                btn.disabled = false;
+            }
+        });
+
         initialize();
     </script>
 </body>

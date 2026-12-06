@@ -150,7 +150,7 @@
                             <span><strong>KITUI FARM Wallet</strong><small>Pay immediately using your available wallet balance.</small></span>
                         </label>
                         <div id="walletOptions" hidden style="margin-top:12px;"><p class="hint" id="walletBalanceMessage">Loading your wallet balance…</p><a href="wallet.html">Open wallet</a> · <a href="settings.html">Manage deposit and payout methods</a></div>
-                        <div class="form-actions"><button class="button" type="submit" id="confirmButton">Loading payment options…</button></div>
+                        <div class="form-actions"><button class="button" type="submit" id="confirmButton">Loading payment options…</button><button class="button secondary" type="button" id="cancelPayButton" hidden style="margin-top:8px">Cancel payment</button></div>
                         <p class="message" id="paymentMessage" role="status" aria-live="polite"></p>
                     </form>
                 </div>
@@ -194,6 +194,8 @@
         let orderPlaced = false;
         let checkoutReady = false;
         let pollingPayment = false;
+        let activeCheckoutId = '';
+        let paymentCancelledByUser = false;
 
         if (buyer.phone) document.getElementById('mpesaPhone').value = buyer.phone;
 
@@ -343,11 +345,16 @@
 
         async function pollProwlpayCheckout(checkoutId, address) {
             pollingPayment = true;
+            activeCheckoutId = checkoutId;
+            paymentCancelledByUser = false;
+            document.getElementById('cancelPayButton').hidden = false;
             updatePaymentOptions();
             try {
                 for (let attempt = 0; attempt < 40; attempt++) {
                     await new Promise(resolve => setTimeout(resolve, 3000));
+                    if (paymentCancelledByUser) return;
                     const statusData = await apiRequest(`/api/pay/${encodeURIComponent(checkoutId)}/status`);
+                    if (paymentCancelledByUser) return;
                     if (statusData.status === 'paid') {
                         const createdOrders = statusData.orders || [];
                         const receipt = statusData.mpesaReceipt ? ` (M-Pesa receipt ${statusData.mpesaReceipt})` : '';
@@ -368,13 +375,41 @@
                 }
                 paymentMessage.textContent = 'Still waiting for M-Pesa confirmation. Check your orders before trying again so you do not pay twice.';
             } catch (error) {
+                if (paymentCancelledByUser) return;
                 paymentMessage.textContent = `Could not check M-Pesa status: ${error.message}. Check your orders before trying again.`;
                 paymentMessage.classList.add('error');
             } finally {
                 pollingPayment = false;
+                activeCheckoutId = '';
+                document.getElementById('cancelPayButton').hidden = true;
                 updatePaymentOptions();
             }
         }
+
+        document.getElementById('cancelPayButton').addEventListener('click', async () => {
+            if (!activeCheckoutId) return;
+            const cancelBtn = document.getElementById('cancelPayButton');
+            cancelBtn.disabled = true;
+            try {
+                await apiRequest(`/api/pay/${encodeURIComponent(activeCheckoutId)}/cancel`, { method: 'POST', body: '{}' });
+                paymentCancelledByUser = true;
+                if (draft) {
+                    draft.checkoutId = crypto.randomUUID();
+                    localStorage.setItem(draftKey, JSON.stringify(draft));
+                }
+                paymentMessage.textContent = 'Payment cancelled in the system. Reserved stock has been restored.';
+                paymentMessage.classList.add('error');
+            } catch (error) {
+                paymentMessage.textContent = error.message || 'Could not cancel payment.';
+                paymentMessage.classList.add('error');
+            } finally {
+                cancelBtn.disabled = false;
+                cancelBtn.hidden = true;
+                pollingPayment = false;
+                activeCheckoutId = '';
+                updatePaymentOptions();
+            }
+        });
 
         document.getElementById('paymentForm').addEventListener('submit', async event => {
             event.preventDefault();

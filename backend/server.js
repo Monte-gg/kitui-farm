@@ -2189,6 +2189,55 @@ function createApp(options = {}) {
         } catch (error) { next(error); }
     });
 
+    app.post('/api/wallet/operations/:id/cancel', auth, async (req, res, next) => {
+        try {
+            const opId = text(req.params.id, 80);
+            const operation = await store.get('SELECT * FROM wallet_operations WHERE id = ? AND user_id = ?', [opId, req.user.id]);
+            if (!operation) return res.status(404).json({ error: 'Transaction not found.' });
+            if (!['pending', 'processing'].includes(operation.status)) {
+                return res.status(409).json({ error: `Cannot cancel a transaction that is already ${operation.status}.` });
+            }
+            const now = new Date().toISOString();
+            const details = JSON.parse(operation.details_json || '{}');
+            details.cancelledByUser = true;
+            details.cancelledAt = now;
+            details.mpesaResultDescription = 'Cancelled by user';
+
+            await store.transaction(async () => {
+                if (operation.kind === 'deposit') {
+                    const updated = await store.run(
+                        "UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'processing')",
+                        [JSON.stringify(details), now, operation.id]
+                    );
+                    if (!updated.changes) throw walletError('This transaction has already been completed or cancelled.', 409);
+                } else if (operation.kind === 'withdrawal') {
+                    const updated = await store.run(
+                        "UPDATE wallet_operations SET status = 'rejected', details_json = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'processing')",
+                        [JSON.stringify(details), now, operation.id]
+                    );
+                    if (!updated.changes) throw walletError('This withdrawal has already been completed or cancelled.', 409);
+                    await store.run(
+                        "UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ? WHERE user_id = ? AND status = 'active'",
+                        [Number(operation.amount_cents), now, req.user.id]
+                    );
+                    await store.run("UPDATE wallet_transactions SET status = 'cancelled' WHERE operation_id = ?", [operation.id]);
+                    await store.run(`
+                        INSERT INTO wallet_transactions
+                            (id, user_id, kind, event_type, amount_cents, reference_key, description, created_by, created_at, status, channel, operation_id)
+                        VALUES (?, ?, 'credit', 'withdrawal_refund', ?, ?, 'Cancelled M-Pesa withdrawal refund', ?, ?, 'completed', 'internal', ?)
+                        ON CONFLICT(reference_key) DO NOTHING
+                    `, [crypto.randomUUID(), req.user.id, Number(operation.amount_cents), `cancel-refund:${operation.id}`, req.user.id, now, operation.id]);
+                } else {
+                    throw walletError('This transaction type cannot be cancelled.', 400);
+                }
+            });
+            res.json({ cancelled: true, id: operation.id, status: operation.kind === 'withdrawal' ? 'rejected' : 'failed' });
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
+            next(error);
+        }
+    });
+
     app.post('/api/wallet/close', auth, async (req, res, next) => {
         if (req.body?.confirmation !== 'CLOSE') return res.status(400).json({ error: 'Type CLOSE to confirm wallet closure.' });
         if (typeof req.body?.password !== 'string' || !req.body.password || req.body.password.length > 128) return res.status(400).json({ error: 'Enter your account password to close the wallet.' });
@@ -3357,10 +3406,37 @@ function createApp(options = {}) {
             if (!['buyer', 'farmer'].includes(req.user.role) || await chatIsAdmin(req.user.id)) {
                 return res.status(403).json({ error: 'A farmer or customer account is required.' });
             }
-            const order = await store.get('SELECT * FROM orders WHERE id = ? AND buyer_id = ?', [req.params.id, req.user.id]);
-            if (!order || order.buyer_hidden === true || order.buyer_hidden === 1) return res.status(404).json({ error: 'Order not found.' });
+            const order = await store.get('SELECT * FROM orders WHERE id = ?', [req.params.id]);
+            if (!order) return res.status(404).json({ error: 'Order not found.' });
+
+            const isFarmerOnOrder = req.user.role === 'farmer' && Boolean(
+                await store.get('SELECT 1 FROM order_items WHERE order_id = ? AND farmer_id = ?', [order.id, req.user.id])
+            );
+
+            if (isFarmerOnOrder) {
+                await store.transaction(async () => {
+                    const preDispatch = ['Pending', 'Payment pending', 'Cash on delivery', 'Payment pending (demo)', 'Paid with wallet', 'Processing', 'Packed'].includes(order.status);
+                    if (preDispatch) {
+                        const items = await store.all('SELECT product_id, farmer_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+                        for (const item of items) {
+                            await store.run('UPDATE listings SET quantity = quantity + ? WHERE id = ? AND farmer_id = ?',
+                                [item.quantity, item.product_id, item.farmer_id]);
+                        }
+                        if (order.payment_method === 'KITUI FARM Wallet') {
+                            await getActiveWallet(order.buyer_id);
+                            await reverseWalletSale(order, req.user.id);
+                        }
+                    }
+                    await store.run('DELETE FROM orders WHERE id = ?', [order.id]);
+                });
+                return res.status(204).end();
+            }
+
+            if (order.buyer_id !== req.user.id || order.buyer_hidden === true || order.buyer_hidden === 1) {
+                return res.status(404).json({ error: 'Order not found.' });
+            }
             await store.transaction(async () => {
-                if (['Pending', 'Cash on delivery', 'Payment pending (demo)', 'Paid with wallet', 'Processing', 'Packed'].includes(order.status)) {
+                if (['Pending', 'Payment pending', 'Cash on delivery', 'Payment pending (demo)', 'Paid with wallet', 'Processing', 'Packed'].includes(order.status)) {
                     const changed = await store.run('UPDATE orders SET status = ?, buyer_hidden = true WHERE id = ? AND status = ?',
                         ['Cancelled', order.id, order.status]);
                     if (!changed.changes) throw walletError('This order has already changed. Refresh and try again.', 409);
@@ -3673,6 +3749,41 @@ function createApp(options = {}) {
                 orders: await Promise.all(orders.map(row => publicOrder(store, row)))
             });
         } catch (error) {
+            next(error);
+        }
+    });
+
+    app.post('/api/pay/:checkoutId/cancel', auth, async (req, res, next) => {
+        try {
+            const checkout = await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? AND buyer_id = ?',
+                [req.params.checkoutId, req.user.id]);
+            if (!checkout) return res.status(404).json({ error: 'Checkout payment not found.' });
+            if (checkout.payment_status !== 'pending') {
+                return res.status(409).json({ error: `Cannot cancel a payment that is already ${checkout.payment_status}.` });
+            }
+            const now = new Date().toISOString();
+            await store.transaction(async () => {
+                const locked = await store.run(
+                    "UPDATE checkout_requests SET payment_status = 'failed', updated_at = ? WHERE checkout_key = ? AND payment_status = 'pending'",
+                    [now, checkout.checkout_key]
+                );
+                if (!locked.changes) throw walletError('This payment has already completed or been cancelled.', 409);
+                const orders = await store.all('SELECT * FROM orders WHERE checkout_key = ?', [checkout.checkout_key]);
+                for (const order of orders) {
+                    if (order.status === 'Payment pending') {
+                        await store.run("UPDATE orders SET status = 'Cancelled' WHERE id = ?", [order.id]);
+                        const items = await store.all('SELECT product_id, farmer_id, quantity FROM order_items WHERE order_id = ?', [order.id]);
+                        for (const item of items) {
+                            await store.run('UPDATE listings SET quantity = quantity + ? WHERE id = ? AND farmer_id = ?',
+                                [item.quantity, item.product_id, item.farmer_id]);
+                        }
+                        await addDeliveryUpdate(order.id, 'Cancelled', 'M-Pesa payment was cancelled by the buyer. Stock has been restored.', req.user.id);
+                    }
+                }
+            });
+            res.json({ cancelled: true, checkoutId: checkout.checkout_key, status: 'failed' });
+        } catch (error) {
+            if (error.status) return res.status(error.status).json({ error: error.message });
             next(error);
         }
     });

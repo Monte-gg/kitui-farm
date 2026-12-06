@@ -515,7 +515,7 @@
                         ${allowed.map(status => `<option ${status === current ? 'selected' : ''}>${status}</option>`).join('')}
                     </select>` : '—'}${confirmReleaseButton}</td>
                     <td>${returnCell}</td>
-                    <td>${relevant[0]?.productId ? `<button class="button secondary small" type="button" data-chat-buyer="${escapeHtml(order.buyerId)}" data-chat-order="${escapeHtml(order.id)}" data-chat-listing="${escapeHtml(relevant[0].productId)}">Message buyer</button>` : '—'}</td>
+                    <td><div class="actions">${relevant[0]?.productId ? `<button class="button secondary small" type="button" data-chat-buyer="${escapeHtml(order.buyerId)}" data-chat-order="${escapeHtml(order.id)}" data-chat-listing="${escapeHtml(relevant[0].productId)}">Message buyer</button>` : ''}<button class="button danger small" type="button" data-delete-order="${escapeHtml(order.id)}">Delete</button></div></td>
                 </tr>`;
             }).join('');
             document.getElementById('ordersBody').innerHTML = orderRows;
@@ -931,6 +931,23 @@
         });
 
         document.getElementById('ordersBody').addEventListener('click', async event => {
+            const deleteBtn = event.target.closest('[data-delete-order]');
+            if (deleteBtn) {
+                const orderId = deleteBtn.dataset.deleteOrder;
+                if (!window.confirm(`Permanently delete order ${orderId} for both you and the buyer? This cannot be undone.`)) return;
+                deleteBtn.disabled = true;
+                try {
+                    await apiRequest(`/api/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE' });
+                    const orders = loadData('kituiFarmOrders').filter(item => item.id !== orderId);
+                    saveData('kituiFarmOrders', orders);
+                    render();
+                    setMessage('ordersMessage', `Order ${orderId} was deleted from both farmer and buyer dashboards.`);
+                } catch (error) {
+                    deleteBtn.disabled = false;
+                    setMessage('ordersMessage', error.message || 'Could not delete order.', true);
+                }
+                return;
+            }
             const confirmBtn = event.target.closest('[data-confirm-delivery]');
             if (confirmBtn) {
                 const orderId = confirmBtn.dataset.confirmDelivery;
