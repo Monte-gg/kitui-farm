@@ -4,184 +4,299 @@
     <script src="api-base.js?v=2"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <script src="theme-init.js?v=4"></script>
-    <meta name="theme-color" content="#08723d">
-    <title>Explore KITUI FARM · Guest Dashboard</title>
+    <script src="theme-init.js?v=5"></script>
+    <meta name="theme-color" content="#14532D">
+    <title>KITUI FARM · Fresh Produce &amp; Livestock Direct from Kitui Farmers</title>
+    <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
+    <link rel="stylesheet" href="brand-theme.css?v=5" data-brand-theme>
+    <link rel="stylesheet" href="theme-3d.css?v=1">
+    <link rel="stylesheet" href="mobile-layout.css?v=2">
     <style>
-        :root {
-            --green: #08723d; --green-dark: #17472c; --green-light: #e5f0d8;
-            --ink: #342718; --muted: #667365; --line: #e5dcc6;
-            --bg: #fbf8ed; --surface: #ffffff; --accent: #d77b20;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        }
-        :root[data-theme="dark"] {
-            --green: #83bd76; --green-dark: #b7dcae; --green-light: #263b27;
-            --ink: #e8eee6; --muted: #a6b1a3; --line: #39453a;
-            --bg: #151b15; --surface: #202820;
-        }
         * { box-sizing: border-box; }
-        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); line-height: 1.5; }
-        .topbar { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line); }
-        .topbar-inner, main { width: min(1160px, calc(100% - 32px)); margin: auto; }
-        .topbar-inner { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0; }
-        .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--green-dark); font-size: 19px; font-weight: 850; text-decoration: none; }
-        .badge-guest { padding: 3px 9px; border-radius: 999px; background: var(--green-light); color: var(--green-dark); font-size: 11px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
-        .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 650; text-decoration: none; cursor: pointer; }
+        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.55; }
+        .topbar { position: sticky; top: 0; z-index: 900; background: color-mix(in srgb, var(--surface) 88%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(14px); }
+        .topbar-inner, main, .guest-footer-inner { width: min(1180px, calc(100% - 32px)); margin: auto; }
+        .topbar-inner { min-height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+        .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--green-dark); font-size: 18px; font-weight: 850; text-decoration: none; white-space: nowrap; }
+        .brand img { width: 36px; height: 36px; border-radius: 10px; object-fit: cover; display: block; }
+        .badge-guest { padding: 3px 8px; border-radius: 999px; background: var(--green-light); color: var(--green-dark); font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+        .nav-pills { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); }
+        .nav-pill { border: 0; border-radius: 999px; padding: 8px 15px; background: transparent; color: var(--muted); font: 650 13.5px/1 system-ui, sans-serif; cursor: pointer; transition: background .2s ease, color .2s ease; }
+        .nav-pill.active { background: var(--green); color: #fff; }
+        :root[data-theme="dark"] .nav-pill.active { color: #062112; }
+        .top-actions { display: flex; align-items: center; gap: 8px; }
+        .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 8px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 650 14px/1 system-ui, sans-serif; text-decoration: none; cursor: pointer; white-space: nowrap; }
         .button.primary { border-color: var(--green); background: var(--green); color: #fff; }
-        .button:hover { filter: brightness(.95); }
-        main { padding: 26px 0 60px; }
-        .hero { padding: clamp(22px, 4vw, 34px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(135deg, var(--green-light), var(--surface)); margin-bottom: 24px; }
-        .eyebrow { margin: 0 0 6px; color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-        .hero h1 { margin: 0 0 8px; color: var(--green-dark); font-size: clamp(26px, 5vw, 38px); line-height: 1.15; }
-        .hero p { margin: 0 0 18px; max-width: 68ch; color: var(--muted); }
-        .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-        .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 28px 0 14px; }
-        .section-head h2 { margin: 0; color: var(--green-dark); font-size: 22px; }
-        .section-head p { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
+        main { padding: 28px 0 64px; }
+        .guest-view[hidden] { display: none !important; }
+
+        /* Welcome Hero + 3D Photography Showcase */
+        .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr); gap: clamp(22px, 4vw, 44px); align-items: center; }
+        .eyebrow { margin: 0 0 10px; color: var(--accent-orange); font-size: 12px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
+        .hero-copy h1 { margin: 0 0 14px; color: var(--green-dark); font-size: clamp(30px, 5vw, 48px); line-height: 1.1; letter-spacing: -.02em; }
+        .hero-copy p { margin: 0 0 22px; color: var(--muted); font-size: clamp(15px, 2vw, 17px); max-width: 52ch; }
+        .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
+        .hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+        .hero-stat { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+        .hero-stat strong { display: block; color: var(--green-dark); font-size: 17px; }
+        .hero-stat span { color: var(--muted); font-size: 12px; }
+
+        .showcase-card { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 20px 50px rgba(15, 45, 25, 0.16); aspect-ratio: 16 / 11; }
+        .showcase-card img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity .3s ease, transform .5s ease; }
+        .showcase-gradient { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,28,16,.15) 0%, rgba(10,28,16,.05) 45%, rgba(10,28,16,.78) 100%); pointer-events: none; }
+        .showcase-pills { position: absolute; top: 14px; left: 14px; right: 14px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
+        .photo-pill { border: 1px solid rgba(255,255,255,.32); border-radius: 999px; padding: 6px 12px; background: rgba(15, 35, 22, 0.56); color: #fff; backdrop-filter: blur(10px); font: 650 12px/1 system-ui, sans-serif; cursor: pointer; }
+        .photo-pill.active { background: #FBBF24; border-color: #FBBF24; color: #14281B; }
+        .showcase-caption { position: absolute; left: 16px; right: 16px; bottom: 16px; z-index: 2; padding: 14px 16px; border: 1px solid rgba(255,255,255,.22); border-radius: 14px; background: rgba(15, 35, 22, 0.68); color: #ECFDF5; backdrop-filter: blur(12px); }
+        .showcase-caption strong { display: block; font-size: 15px; color: #FFFFFF; margin-bottom: 2px; }
+        .showcase-caption span { display: block; font-size: 12.5px; color: #D1FAE5; }
+
+        /* Marketplace View */
+        .view-head { margin-bottom: 18px; }
+        .view-head h2 { margin: 0 0 4px; color: var(--green-dark); font-size: clamp(24px, 4vw, 32px); }
+        .view-head p { margin: 0; color: var(--muted); }
         .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
-        .search-input { flex: 1 1 240px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
-        .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-        .pill { min-height: 40px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+        .search-input { flex: 1 1 240px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); color: var(--ink); font: inherit; }
+        .pills { display: flex; flex-wrap: wrap; gap: 7px; }
+        .pill { min-height: 38px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: 650 13px/1 system-ui, sans-serif; cursor: pointer; }
         .pill.active { border-color: var(--green); background: var(--green); color: #fff; }
-        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 16px; }
-        .card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 16px rgba(23,71,44,.04); }
-        .thumb { height: 155px; display: grid; place-items: center; background: var(--green-light); font-size: 42px; overflow: hidden; }
+        :root[data-theme="dark"] .pill.active { color: #062112; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+        .card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: 0 6px 20px rgba(20, 83, 45, .05); }
+        .thumb { height: 160px; display: grid; place-items: center; background: var(--green-light); font-size: 42px; overflow: hidden; }
         .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .card-body { flex: 1; display: flex; flex-direction: column; padding: 15px; gap: 6px; }
+        .card-body { flex: 1; display: flex; flex-direction: column; padding: 15px; gap: 5px; }
         .cat { font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--green); }
         .card h3 { margin: 0; color: var(--green-dark); font-size: 17px; }
         .meta { margin: 0; color: var(--muted); font-size: 13px; }
-        .price { margin: 4px 0 8px; color: var(--green-dark); font-size: 18px; font-weight: 800; }
+        .price { margin: 6px 0 10px; color: var(--green-dark); font-size: 18px; font-weight: 800; }
         .card-actions { margin-top: auto; display: flex; gap: 8px; }
         .card-actions .button { flex: 1; min-height: 38px; font-size: 13px; padding: 6px 10px; }
-        .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-        .feature { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-        .feature h3 { margin: 0 0 6px; color: var(--green-dark); font-size: 16px; }
-        .feature p { margin: 0; color: var(--muted); font-size: 13.5px; }
-        .charges-box { margin-top: 24px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-        .charges-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
-        .charge-item { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
-        .charge-item strong { display: block; color: var(--green-dark); font-size: 14px; }
-        .charge-item span { color: var(--muted); font-size: 12.5px; }
-        .status-msg { color: var(--muted); font-size: 14px; padding: 14px 0; }
-        .empty-state { padding: 28px 22px; border: 1px dashed var(--line); border-radius: 16px; background: var(--surface); text-align: center; }
+        .empty-state { padding: 30px 22px; border: 1px dashed var(--line); border-radius: 16px; background: var(--surface); text-align: center; }
         .empty-state h3 { margin: 0 0 8px; color: var(--green-dark); font-size: 20px; }
         .empty-state p { margin: 0 auto 18px; max-width: 52ch; color: var(--muted); font-size: 14px; }
         .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-        .preview-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 11px 14px; border: 1px solid #d5e4cc; border-radius: 11px; background: var(--green-light); color: var(--green-dark); font-size: 13px; font-weight: 600; }
-        .preview-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #fff2c7; color: #5b4108; font-size: 10px; font-weight: 800; text-transform: uppercase; vertical-align: middle; }
+        .preview-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--green-light); color: var(--green-dark); font-size: 13px; font-weight: 600; }
+        .preview-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #FBBF24; color: #14281B; font-size: 10px; font-weight: 800; text-transform: uppercase; vertical-align: middle; }
+
+        /* Fees & Trust + About & Help */
+        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 16px; }
+        .info-card { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+        .info-card h3 { margin: 0 0 8px; color: var(--green-dark); font-size: 17px; }
+        .info-card p { margin: 0; color: var(--muted); font-size: 14px; }
+        .info-highlight { display: inline-block; margin-bottom: 10px; padding: 4px 10px; border-radius: 999px; background: var(--green-light); color: var(--green-dark); font-size: 12px; font-weight: 800; }
+        .guest-footer { border-top: 1px solid var(--line); background: var(--surface); padding: 20px 0; margin-top: 32px; }
+        .guest-footer-inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 13px; color: var(--muted); }
+        .guest-footer-brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 750; color: var(--green-dark); }
+        .guest-footer-brand img { width: 24px; height: 24px; border-radius: 6px; }
         dialog.gate-dialog { max-width: 420px; width: calc(100% - 28px); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
-        dialog.gate-dialog::backdrop { background: rgba(15, 32, 18, .48); }
+        dialog.gate-dialog::backdrop { background: rgba(8, 18, 12, .56); }
         dialog.gate-dialog h2 { margin: 0 0 8px; color: var(--green-dark); font-size: 20px; }
         dialog.gate-dialog p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
         .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
         [hidden] { display: none !important; }
+
+        @media (max-width: 860px) {
+            .hero-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 768px) {
+            .nav-pills, .desktop-auth-btn { display: none !important; }
+            .topbar-inner { min-height: 60px; }
+            main { padding: 18px 0 32px; }
+            .hero-stats { grid-template-columns: 1fr 1fr 1fr; }
+        }
     </style>
     <script src="site-only.js?v=2" defer></script>
-    <script defer src="update-notification.js?v=5"></script>
-    <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
-    <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
-    <script src="brand.js?v=6" defer></script>
-    <link rel="stylesheet" href="mobile-layout.css?v=2">
+    <script defer src="update-notification.js?v=6"></script>
+    <script defer src="theme-3d.js?v=1"></script>
 </head>
-<body>
+<body class="kf-has-guest-bottom-nav">
     <header class="topbar">
         <div class="topbar-inner">
-            <a class="brand" href="guest-dashboard.html">🌱 KITUI FARM <span class="badge-guest">Guest</span></a>
-            <nav class="top-actions" aria-label="Guest navigation">
-                <a class="button" href="about-us.html">About</a>
-                <a class="button" href="customer-service.html">Support</a>
-                <a class="button primary" id="myDashboardLink" href="buyer-dashboard.html" hidden>My Dashboard →</a>
-                <a class="button" id="loginLink" href="login.html">Log In</a>
-                <a class="button primary" id="signupLink" href="signup.html">Create Account</a>
+            <a class="brand" href="#welcome" data-guest-tab="welcome">
+                <img src="assets/kitui-farm-emblem.png" alt="KITUI FARM">
+                <span>KITUI FARM</span>
+                <span class="badge-guest">Guest</span>
+            </a>
+            <nav class="nav-pills" aria-label="Guest sections">
+                <button class="nav-pill active" type="button" data-guest-tab="welcome">Welcome</button>
+                <button class="nav-pill" type="button" data-guest-tab="market">Marketplace</button>
+                <button class="nav-pill" type="button" data-guest-tab="fees">Fees &amp; Trust</button>
+                <button class="nav-pill" type="button" data-guest-tab="help">About &amp; Help</button>
             </nav>
+            <div class="top-actions">
+                <button class="kf-theme-toggle" type="button" data-theme-toggle aria-label="Switch theme">
+                    <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                    <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+                </button>
+                <a class="button primary" id="myDashboardLink" href="buyer-dashboard.html" hidden>My Dashboard →</a>
+                <a class="button desktop-auth-btn" id="loginLink" href="login.html">Log In</a>
+                <a class="button primary" id="signupLink" href="signup.html">Create Account</a>
+            </div>
         </div>
     </header>
 
     <main>
-        <section class="hero" aria-labelledby="guestHeading">
-            <p class="eyebrow">Guest Preview · Kitui County Direct Marketplace</p>
-            <h1 id="guestHeading">Fresh produce direct from Kitui farmers</h1>
-            <p>Browse live farm listings, compare prices, and see how KITUI FARM protects buyers and farmers before you create an account.</p>
-            <div class="hero-actions">
-                <a class="button primary" href="signup.html">Create Free Account</a>
-                <a class="button" href="login.html">Log In</a>
-                <a class="button" href="#marketplace">Browse Produce ↓</a>
+        <!-- VIEW 1: WELCOME -->
+        <section class="guest-view" id="view-welcome" data-view="welcome" aria-labelledby="guestHeading">
+            <div class="hero-grid">
+                <div class="hero-copy">
+                    <p class="eyebrow">Kitui County Direct Farm Marketplace</p>
+                    <h1 id="guestHeading">Fresh crops, livestock &amp; dairy straight from Kitui farms.</h1>
+                    <p>Explore live farm produce, compare fair farm-gate prices, and trade safely with M-Pesa escrow protection before you even create an account.</p>
+                    <div class="hero-actions">
+                        <a class="button primary" href="signup.html">Create Free Account</a>
+                        <button class="button" type="button" data-guest-tab="market">Browse Marketplace →</button>
+                    </div>
+                    <div class="hero-stats">
+                        <div class="hero-stat"><strong>Escrow</strong><span>Paid on delivery</span></div>
+                        <div class="hero-stat"><strong>KES 0</strong><span>Farmer payouts</span></div>
+                        <div class="hero-stat"><strong>Direct</strong><span>Chat with farms</span></div>
+                    </div>
+                </div>
+                <div class="kf-3d-stage">
+                    <div class="showcase-card kf-3d-card" id="heroShowcaseCard">
+                        <img id="showcaseImg" src="assets/hero-farmstead.jpg" alt="Sunlit Kitui County farmstead">
+                        <div class="showcase-gradient" aria-hidden="true"></div>
+                        <div class="showcase-pills" id="showcasePills" role="group" aria-label="Featured farm category">
+                            <button class="photo-pill active" type="button" data-scene="all">All Farm</button>
+                            <button class="photo-pill" type="button" data-scene="livestock">Livestock</button>
+                            <button class="photo-pill" type="button" data-scene="crops">Crops</button>
+                            <button class="photo-pill" type="button" data-scene="poultry">Poultry &amp; Dairy</button>
+                        </div>
+                        <div class="showcase-caption kf-3d-float">
+                            <strong id="showcaseTitle">Thriving Kitui Farmsteads</strong>
+                            <span id="showcaseSubtitle">Direct harvests from Mutomo, Kitui Central, and Mwingi farms with verified M-Pesa escrow.</span>
+                        </div>
+                    </div>
+                </div>
             </div>
         </section>
 
-        <section id="marketplace" aria-labelledby="marketHeading">
-            <div class="section-head">
-                <div>
-                    <h2 id="marketHeading">Live Marketplace Preview</h2>
-                    <p>Explore available crops from local farmers. Sign in or create an account to order or message a farmer.</p>
-                </div>
+        <!-- VIEW 2: MARKETPLACE -->
+        <section class="guest-view" id="view-market" data-view="market" hidden aria-labelledby="marketHeading">
+            <div class="view-head">
+                <p class="eyebrow">Live Produce &amp; Farm Listings</p>
+                <h2 id="marketHeading">Farm Marketplace Preview</h2>
+                <p>Search crops, livestock, and dairy from local farmers. Sign in to add to cart or message a farmer.</p>
             </div>
             <div class="toolbar">
-                <input class="search-input" id="searchInput" type="search" placeholder="Search crops, farmers, or locations (e.g. mangoes, Mutomo)…">
+                <input class="search-input" id="searchInput" type="search" placeholder="Search mangoes, goats, milk, ndengu, Mutomo…">
                 <div class="pills" id="categoryPills" role="group" aria-label="Filter by category">
                     <button class="pill active" type="button" data-category="All">All</button>
+                    <button class="pill" type="button" data-category="Livestock">Livestock</button>
+                    <button class="pill" type="button" data-category="Poultry & Dairy">Poultry &amp; Dairy</button>
                     <button class="pill" type="button" data-category="Fruits">Fruits</button>
                     <button class="pill" type="button" data-category="Vegetables">Vegetables</button>
                     <button class="pill" type="button" data-category="Grains & Pulses">Grains &amp; Pulses</button>
                     <button class="pill" type="button" data-category="Roots & Tubers">Roots &amp; Tubers</button>
                 </div>
             </div>
-            <p class="status-msg" id="listingsStatus">Loading fresh produce listings…</p>
+            <p class="meta" id="listingsStatus" style="padding:12px 0">Loading fresh produce listings…</p>
             <div class="preview-banner" id="previewBanner" hidden>
-                <span>Showing sample Kitui marketplace listings (Preview Mode). Real farmer listings will appear here automatically once posted.</span>
+                <span>Showing sample Kitui marketplace listings (Preview Mode). Real farmer listings appear here automatically once posted.</span>
                 <a class="button primary" href="signup.html" style="min-height:34px;padding:5px 12px;font-size:12.5px">List Your Produce</a>
             </div>
             <div class="empty-state" id="emptyState" hidden>
                 <h3>No live farm listings posted yet</h3>
-                <p>Are you a Kitui farmer with fresh produce ready to sell? Create a free farmer account to list your crops and start receiving M-Pesa orders today.</p>
+                <p>Are you a Kitui farmer with fresh crops, livestock, or dairy ready to sell? Create a free farmer account to list your produce and receive M-Pesa orders today.</p>
                 <div class="empty-actions">
                     <a class="button primary" href="signup.html">Sign Up as a Farmer</a>
                     <button class="button" type="button" id="showSampleBtn">Preview Sample Marketplace</button>
                 </div>
             </div>
-            <div class="grid" id="listingsGrid"></div>
+            <div class="grid kf-3d-stage" id="listingsGrid"></div>
         </section>
 
-        <section aria-labelledby="featuresHeading">
-            <div class="section-head">
-                <div>
-                    <h2 id="featuresHeading">What you unlock with a free account</h2>
-                    <p>One platform for buyers, farmers, M-Pesa escrow protection, and instant payouts.</p>
-                </div>
+        <!-- VIEW 3: FEES & TRUST -->
+        <section class="guest-view" id="view-fees" data-view="fees" hidden aria-labelledby="feesHeading">
+            <div class="view-head">
+                <p class="eyebrow">Transparent Win-Win Pricing</p>
+                <h2 id="feesHeading">Fees &amp; M-Pesa Escrow Trust</h2>
+                <p>Every charge is shown upfront—no hidden fees for buyers or farmers.</p>
             </div>
-            <div class="features">
-                <article class="feature">
-                    <h3>🛡️ M-Pesa Escrow Checkout</h3>
-                    <p>Pay safely with M-Pesa STK Push. Your money is held safely until delivery is confirmed.</p>
+            <div class="info-grid kf-3d-stage">
+                <article class="info-card kf-3d-card">
+                    <span class="info-highlight">KES 5 – 35 Tiered</span>
+                    <h3>M-Pesa Deposits &amp; Checkout</h3>
+                    <p>Buyers pay a small tiered M-Pesa service fee (KES 5 up to KES 100; KES 10 up to KES 500; KES 15 up to KES 1,000; KES 20 up to KES 5,000; KES 35 above KES 5,000) to cover M-Pesa collection and escrow.</p>
                 </article>
-                <article class="feature">
-                    <h3>🚜 Farmer Store &amp; Payouts</h3>
-                    <p>List produce with photos or videos, track orders, and withdraw earnings to M-Pesa for free (min KES 200).</p>
+                <article class="info-card kf-3d-card">
+                    <span class="info-highlight">3% On Delivery Only</span>
+                    <h3>Farmer Success Fee</h3>
+                    <p>Farmers pay zero listing fees. A 3% platform fee applies only after delivery is confirmed and 97% of the crop subtotal is credited to the farmer’s wallet.</p>
                 </article>
-                <article class="feature">
-                    <h3>💬 Direct Farmer-Buyer Chat</h3>
-                    <p>Ask farmers about freshness, bulk pricing, and delivery timelines directly inside the app.</p>
+                <article class="info-card kf-3d-card">
+                    <span class="info-highlight">Free (KES 0) · Min KES 200</span>
+                    <h3>Instant M-Pesa Withdrawals</h3>
+                    <p>Farmers withdraw available wallet earnings straight to M-Pesa at zero withdrawal fee (minimum KES 200 per payout).</p>
                 </article>
-                <article class="feature">
-                    <h3>💼 Built-in KES Wallet</h3>
-                    <p>Top up with M-Pesa, pay for orders instantly, transfer to other wallets for free, and track every receipt.</p>
+                <article class="info-card kf-3d-card">
+                    <span class="info-highlight">Collect → Hold → Release</span>
+                    <h3>Escrow Protection</h3>
+                    <p>Buyer M-Pesa payments are held safely until delivery is confirmed. Cancelled or returned orders before release can be refunded straight back to M-Pesa.</p>
                 </article>
             </div>
         </section>
 
-        <section class="charges-box" aria-labelledby="chargesHeading">
-            <h2 id="chargesHeading" style="margin:0;color:var(--green-dark);font-size:20px">Transparent Transaction Charges</h2>
-            <p style="margin:4px 0 0;color:var(--muted);font-size:13.5px">No hidden fees—see every charge upfront before signing up.</p>
-            <div class="charges-grid">
-                <div class="charge-item"><strong>M-Pesa Deposits &amp; Checkout</strong><span>KES 5 – 35 tiered service fee (covers M-Pesa &amp; escrow)</span></div>
-                <div class="charge-item"><strong>Farmer Sales Success Fee</strong><span>3% charged only after delivery is confirmed</span></div>
-                <div class="charge-item"><strong>M-Pesa Withdrawals</strong><span>Free (KES 0) · Minimum KES 200</span></div>
-                <div class="charge-item"><strong>Wallet Transfers</strong><span>Free (KES 0) between KITUI FARM wallets</span></div>
+        <!-- VIEW 4: ABOUT & HELP -->
+        <section class="guest-view" id="view-help" data-view="help" hidden aria-labelledby="helpHeading">
+            <div class="view-head">
+                <p class="eyebrow">About KITUI FARM &amp; Customer Support</p>
+                <h2 id="helpHeading">Here to help Kitui farmers &amp; buyers</h2>
+                <p>Need help with an order, farmer listing, or M-Pesa payment? Reach our support team directly.</p>
+            </div>
+            <div class="info-grid kf-3d-stage">
+                <article class="info-card kf-3d-card">
+                    <h3>📞 Customer Service</h3>
+                    <p style="margin-bottom:14px">Call or WhatsApp our Kitui support desk at <strong>0114 583 373</strong>.</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <a class="button primary" href="tel:+254114583373">Call 0114 583 373</a>
+                        <a class="button" href="https://wa.me/254114583373?text=Hello%20KITUI%20FARM%20Customer%20Service" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                    </div>
+                </article>
+                <article class="info-card kf-3d-card">
+                    <h3>🌱 About KITUI FARM</h3>
+                    <p style="margin-bottom:14px">Built for Kitui County farmers and buyers to trade fresh crops, livestock, and dairy transparently.</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <a class="button" href="about-us.html">Read About Us</a>
+                        <a class="button" href="customer-service.html">Full Support &amp; FAQ</a>
+                    </div>
+                </article>
             </div>
         </section>
     </main>
+
+    <footer class="guest-footer">
+        <div class="guest-footer-inner">
+            <span class="guest-footer-brand"><img src="assets/kitui-farm-emblem.png" alt="">KITUI FARM Enterprise</span>
+            <span>Support: <a href="tel:+254114583373">0114 583 373</a> · <a href="about-us.html">About</a> · <a href="customer-service.html">Help</a></span>
+        </div>
+    </footer>
+
+    <!-- Mobile App-Style 5-Tab Bottom Bar -->
+    <nav class="kf-mobile-bottom-nav" aria-label="Guest mobile navigation">
+        <button class="kf-bottom-tab active" type="button" data-guest-tab="welcome">
+            <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+            <span>Welcome</span>
+        </button>
+        <button class="kf-bottom-tab" type="button" data-guest-tab="market">
+            <svg viewBox="0 0 24 24"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line></svg>
+            <span>Market</span>
+        </button>
+        <button class="kf-bottom-tab" type="button" data-guest-tab="fees">
+            <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <span>Fees</span>
+        </button>
+        <button class="kf-bottom-tab" type="button" data-guest-tab="help">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+            <span>Help</span>
+        </button>
+        <a class="kf-bottom-tab" id="mobileAuthTab" href="login.html">
+            <svg viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path><polyline points="10 17 15 12 10 7"></polyline><line x1="15" y1="12" x2="3" y2="12"></line></svg>
+            <span>Log In</span>
+        </a>
+    </nav>
 
     <dialog class="gate-dialog" id="guestGateDialog" aria-labelledby="gateTitle">
         <h2 id="gateTitle">Create a free account to continue</h2>
@@ -194,31 +309,93 @@
     </dialog>
 
     <script>
+        const SCENES = {
+            all: {
+                img: 'assets/hero-farmstead.jpg',
+                alt: 'Sunlit Kitui County farmstead',
+                title: 'Thriving Kitui Farmsteads',
+                subtitle: 'Direct harvests from Mutomo, Kitui Central, and Mwingi farms with verified M-Pesa escrow.'
+            },
+            livestock: {
+                img: 'assets/livestock-goats-cattle.jpg',
+                alt: 'Healthy Kitui goats and cattle in sunlit pasture',
+                title: 'Healthy Kitui Livestock',
+                subtitle: 'Galla & East African goats and Zebu cattle direct from local Kitui pastoral farms.'
+            },
+            crops: {
+                img: 'assets/crops-mangoes-produce.jpg',
+                alt: 'Freshly harvested Kitui mangoes, tomatoes, and ndengu',
+                title: 'Sun-Ripened Kitui Crops',
+                subtitle: 'Sweet Kitui mangoes, green grams (ndengu), rose coco beans, tomatoes, and fresh cassava.'
+            },
+            poultry: {
+                img: 'assets/poultry-eggs-milk.jpg',
+                alt: 'Free-range kienyeji poultry, farm eggs, and fresh milk',
+                title: 'Free-Range Poultry & Dairy',
+                subtitle: 'Kienyeji chickens, organic farm eggs, and fresh morning milk straight from rural homesteads.'
+            }
+        };
+
+        document.getElementById('showcasePills').addEventListener('click', (event) => {
+            const btn = event.target.closest('button[data-scene]');
+            if (!btn) return;
+            const scene = SCENES[btn.dataset.scene];
+            if (!scene) return;
+            document.querySelectorAll('#showcasePills .photo-pill').forEach(p => p.classList.toggle('active', p === btn));
+            const img = document.getElementById('showcaseImg');
+            img.src = scene.img;
+            img.alt = scene.alt;
+            document.getElementById('showcaseTitle').textContent = scene.title;
+            document.getElementById('showcaseSubtitle').textContent = scene.subtitle;
+        });
+
+        function switchGuestView(viewName) {
+            const target = ['welcome', 'market', 'fees', 'help'].includes(viewName) ? viewName : 'welcome';
+            document.querySelectorAll('.guest-view').forEach(sec => {
+                sec.hidden = sec.dataset.view !== target;
+            });
+            document.querySelectorAll('[data-guest-tab]').forEach(el => {
+                if (el.classList.contains('nav-pill') || el.classList.contains('kf-bottom-tab')) {
+                    el.classList.toggle('active', el.dataset.guestTab === target);
+                }
+            });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        document.addEventListener('click', (event) => {
+            const tab = event.target.closest('[data-guest-tab]');
+            if (!tab) return;
+            event.preventDefault();
+            switchGuestView(tab.dataset.guestTab);
+        });
+
         let allListings = [];
         let activeCategory = 'All';
         let showingSamplePreview = false;
 
         const SAMPLE_PREVIEW_LISTINGS = [
-            { id: 'sample-ndengu', sellerName: 'Samuel Mutua', name: 'Green Grams (Ndengu)', category: 'Grains & Pulses', quantity: 420, minimumOrder: 10, price: 180, location: 'Mutomo, Kitui South', image: '', isSample: true },
-            { id: 'sample-mangoes', sellerName: 'Grace Nduku', name: 'Ripe Kitui Mangoes', category: 'Fruits', quantity: 160, minimumOrder: 5, price: 90, location: 'Kitui Central', image: '', isSample: true },
-            { id: 'sample-watermelon', sellerName: 'Peter Muli', name: 'Sweet Watermelon', category: 'Fruits', quantity: 700, minimumOrder: 20, price: 55, location: 'Mwingi', image: '', isSample: true },
-            { id: 'sample-cassava', sellerName: 'Mary Kilonzo', name: 'Fresh Cassava', category: 'Roots & Tubers', quantity: 250, minimumOrder: 15, price: 75, location: 'Mutomo', image: '', isSample: true },
-            { id: 'sample-tomatoes', sellerName: 'David Musau', name: 'Garden Tomatoes', category: 'Vegetables', quantity: 85, minimumOrder: 5, price: 110, location: 'Kitui Central', image: '', isSample: true },
-            { id: 'sample-beans', sellerName: 'Lilian Wambua', name: 'Rose Coco Beans', category: 'Grains & Pulses', quantity: 300, minimumOrder: 25, price: 210, location: 'Mwingi North', image: '', isSample: true }
+            { id: 'sample-ndengu', sellerName: 'Samuel Mutua', name: 'Green Grams (Ndengu)', category: 'Grains & Pulses', quantity: 420, minimumOrder: 10, price: 180, location: 'Mutomo, Kitui South', image: 'assets/crops-mangoes-produce.jpg', isSample: true },
+            { id: 'sample-goats', sellerName: 'Joseph Kilonzo', name: 'Galla Goats (Live)', category: 'Livestock', quantity: 18, minimumOrder: 1, price: 8500, location: 'Mwingi North', image: 'assets/livestock-goats-cattle.jpg', isSample: true },
+            { id: 'sample-mangoes', sellerName: 'Grace Nduku', name: 'Ripe Kitui Mangoes', category: 'Fruits', quantity: 160, minimumOrder: 5, price: 90, location: 'Kitui Central', image: 'assets/crops-mangoes-produce.jpg', isSample: true },
+            { id: 'sample-eggs', sellerName: 'Mary Mwende', name: 'Kienyeji Farm Eggs & Milk', category: 'Poultry & Dairy', quantity: 95, minimumOrder: 2, price: 450, location: 'Kitui West', image: 'assets/poultry-eggs-milk.jpg', isSample: true },
+            { id: 'sample-tomatoes', sellerName: 'David Musau', name: 'Garden Tomatoes', category: 'Vegetables', quantity: 85, minimumOrder: 5, price: 110, location: 'Kitui Central', image: 'assets/hero-farmstead.jpg', isSample: true },
+            { id: 'sample-beans', sellerName: 'Lilian Wambua', name: 'Rose Coco Beans', category: 'Grains & Pulses', quantity: 300, minimumOrder: 25, price: 210, location: 'Mwingi North', image: 'assets/crops-mangoes-produce.jpg', isSample: true }
         ];
 
-        // If already signed in, show quick return button to their dashboard
         try {
             const rawSession = sessionStorage.getItem('kituiFarmSession') || localStorage.getItem('kituiFarmSession');
             const token = sessionStorage.getItem('kituiFarmToken') || localStorage.getItem('kituiFarmToken');
             if (rawSession && token) {
                 const session = JSON.parse(rawSession);
                 if (session && session.userId && ['buyer', 'farmer'].includes(session.role)) {
+                    const dash = session.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
                     const link = document.getElementById('myDashboardLink');
-                    link.href = session.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
+                    link.href = dash;
                     link.hidden = false;
                     document.getElementById('loginLink').hidden = true;
                     document.getElementById('signupLink').hidden = true;
+                    const mobAuth = document.getElementById('mobileAuthTab');
+                    if (mobAuth) { mobAuth.href = dash; mobAuth.querySelector('span').textContent = 'Dashboard'; }
                 }
             }
         } catch (_) {}
@@ -227,7 +404,7 @@
             return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
         }
         function iconFor(category) {
-            return { Fruits: '🥭', Vegetables: '🍅', 'Grains & Pulses': '🌾', 'Roots & Tubers': '🥔' }[category] || '🌱';
+            return { Livestock: '🐐', 'Poultry & Dairy': '🥚', Fruits: '🥭', Vegetables: '🍅', 'Grains & Pulses': '🌾', 'Roots & Tubers': '🥔' }[category] || '🌱';
         }
 
         function renderListings() {
@@ -259,14 +436,14 @@
             }
             status.hidden = true;
             grid.innerHTML = filtered.map(item => `
-                <article class="card">
+                <article class="card kf-3d-card">
                     <div class="thumb">${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy">` : (item.hasVideo ? '▶' : iconFor(item.category))}</div>
                     <div class="card-body">
                         <span class="cat">${escapeHtml(item.category)}${item.isSample ? '<span class="preview-tag">Sample</span>' : ''}</span>
                         <h3>${escapeHtml(item.name)}</h3>
                         <p class="meta">Farmer: ${escapeHtml(item.sellerName)} · ${escapeHtml(item.location)}</p>
-                        <p class="meta">Available: ${Number(item.quantity).toLocaleString('en-KE')} kg · Min order ${Number(item.minimumOrder)} kg</p>
-                        <p class="price">KES ${Number(item.price).toLocaleString('en-KE')} / kg</p>
+                        <p class="meta">Available: ${Number(item.quantity).toLocaleString('en-KE')} · Min order ${Number(item.minimumOrder)}</p>
+                        <p class="price">KES ${Number(item.price).toLocaleString('en-KE')}</p>
                         <div class="card-actions">
                             <button class="button primary" type="button" data-guest-action="order" data-item="${escapeHtml(item.name)}">Order</button>
                             <button class="button" type="button" data-guest-action="chat" data-item="${escapeHtml(item.name)}">Message</button>
@@ -280,7 +457,6 @@
             showingSamplePreview = true;
             renderListings();
         });
-
         document.getElementById('searchInput').addEventListener('input', renderListings);
         document.getElementById('categoryPills').addEventListener('click', event => {
             const pill = event.target.closest('button[data-category]');

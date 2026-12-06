@@ -1,39 +1,41 @@
 :root {
   color-scheme: light;
-  --green: #08723d !important;
-  --green-dark: #17472c !important;
-  --dark: #17472c !important;
-  --deep: #17472c !important;
-  --green-light: #e5f0d8 !important;
-  --pale: #e5f0d8 !important;
-  --bg: #fbf8ed !important;
-  --surface: #fffdf7 !important;
-  --paper: #fffdf7 !important;
-  --ink: #342718 !important;
-  --line: #e5dcc6 !important;
-  --muted: #766b53 !important;
-  --accent-orange: #d77b20;
-  --cream: #fff2c7;
-  --brand-brown: #432a17;
+  --green: #14532D !important;
+  --green-dark: #0F3F22 !important;
+  --dark: #14532D !important;
+  --deep: #14532D !important;
+  --green-light: #E6F2E8 !important;
+  --pale: #E6F2E8 !important;
+  --bg: #FAF7F0 !important;
+  --surface: #FFFFFF !important;
+  --paper: #FFFFFF !important;
+  --ink: #1F2A22 !important;
+  --line: #E6DFCE !important;
+  --muted: #5C6B60 !important;
+  --accent-orange: #D97706;
+  --accent-gold: #FBBF24;
+  --cream: #FEF3C7;
+  --brand-brown: #432A17;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --green: #63b67f !important;
-  --green-dark: #d5ead6 !important;
-  --dark: #d5ead6 !important;
-  --deep: #d5ead6 !important;
-  --green-light: #293d2e !important;
-  --pale: #293d2e !important;
-  --bg: #171e19 !important;
-  --surface: #202820 !important;
-  --paper: #202820 !important;
-  --ink: #f1eddf !important;
-  --line: #3d493c !important;
-  --muted: #b5b29f !important;
-  --accent-orange: #f0a34b;
-  --cream: #3d3423;
-  --brand-brown: #f2ddb3;
+  --green: #4ADE80 !important;
+  --green-dark: #ECFDF5 !important;
+  --dark: #ECFDF5 !important;
+  --deep: #ECFDF5 !important;
+  --green-light: #193125 !important;
+  --pale: #193125 !important;
+  --bg: #0B1410 !important;
+  --surface: #12211A !important;
+  --paper: #12211A !important;
+  --ink: #ECFDF5 !important;
+  --line: rgba(255, 255, 255, 0.10) !important;
+  --muted: #A7C4B5 !important;
+  --accent-orange: #FBBF24;
+  --accent-gold: #FBBF24;
+  --cream: #2A2414;
+  --brand-brown: #FDE68A;
 }
 
 body { background-color: var(--bg) !important; color: var(--ink) !important; }

@@ -25,7 +25,7 @@ const PAYMENT_METHODS = new Set([
 ]);
 const STATIC_ASSETS = [
     'api-base.js', 'app-layout.css', 'app-shell.js', 'brand-theme.css', 'brand.js', 'mobile-layout.css',
-    'site-only.js', 'subpage-nav.css', 'subpage-nav.js', 'sw.js', 'theme-init.js', 'update-notification.js'
+    'site-only.js', 'subpage-nav.css', 'subpage-nav.js', 'sw.js', 'theme-3d.css', 'theme-3d.js', 'theme-init.js', 'update-notification.js'
 ];
 const PAGES = [
     'about-us.html', 'buyer-dashboard.html', 'chat.html', 'customer-service.html', 'email-verify.html', 'farmer-dashboard.html', 'farmer-store.html',

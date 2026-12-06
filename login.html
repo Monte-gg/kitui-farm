@@ -4,7 +4,7 @@
     <script src="api-base.js?v=2"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <script src="theme-init.js?v=4"></script>
+    <script src="theme-init.js?v=5"></script>
 
     <meta name="theme-color" content="#08723d">
     <title>KITUI FARM - Log In</title>
@@ -130,12 +130,40 @@
     <script src="site-only.js?v=2" defer></script>
     <script defer src="update-notification.js?v=5"></script>
     <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
-    <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
+    <link rel="stylesheet" href="brand-theme.css?v=5" data-brand-theme>
+    <link rel="stylesheet" href="theme-3d.css?v=1">
+    <script src="theme-3d.js?v=1" defer></script>
     <script src="brand.js?v=6" defer></script>
     <link rel="stylesheet" href="mobile-layout.css?v=2">
 </head>
-<body>
-    <main class="container">
+<body class="kf-auth-body">
+    <div class="auth-stage kf-3d-stage">
+        <aside class="auth-visual kf-3d-card" aria-label="KITUI FARM showcase">
+            <img class="auth-visual-img" src="assets/hero-farmstead.jpg" alt="Sunlit Kitui County farmstead">
+            <div class="auth-visual-scrim" aria-hidden="true"></div>
+            <div class="auth-visual-top">
+                <a class="auth-brand-pill" href="guest-dashboard.html"><img src="assets/kitui-farm-emblem.png" alt="KITUI FARM"><span>KITUI FARM</span></a>
+                <button class="kf-theme-toggle" type="button" data-theme-toggle aria-label="Switch theme">
+                    <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                    <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>
+                </button>
+            </div>
+            <div class="auth-visual-bottom kf-3d-float">
+                <div class="auth-glass-card">
+                    <h2>Fresh from Kitui farms, protected by M-Pesa escrow.</h2>
+                    <p>Sign in to order crops, livestock, and dairy or manage your farmer store and instant free M-Pesa payouts.</p>
+                    <a class="auth-guest-pill" href="guest-dashboard.html">Browse as Guest →</a>
+                </div>
+                <div class="auth-apk-banner" id="authApkBanner">
+                    <span><strong>ANDROID APP · v1.0.7</strong> — Faster mobile experience</span>
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <a href="https://github.com/Monte-gg/kitui-farm/releases/download/v1.0.7/kitui-farm-android-v1.0.7.apk">Download APK</a>
+                        <button type="button" class="auth-apk-close" id="dismissAuthApk" aria-label="Dismiss Android app banner">&times;</button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+        <main class="container">
         <h1>KITUI FARM</h1>
         <div class="logout-banner" id="logoutBanner" role="status" aria-live="polite" hidden>
             <span>You have been logged out.</span>
@@ -175,6 +203,20 @@
 
 
     </main>
+    </div>
+    <script>
+        (function () {
+            const apkBanner = document.getElementById('authApkBanner');
+            const dismissBtn = document.getElementById('dismissAuthApk');
+            try {
+                if (apkBanner && localStorage.getItem('kituiFarmApkDismissed_107') === '1') apkBanner.hidden = true;
+            } catch (_) {}
+            dismissBtn?.addEventListener('click', () => {
+                if (apkBanner) apkBanner.hidden = true;
+                try { localStorage.setItem('kituiFarmApkDismissed_107', '1'); } catch (_) {}
+            });
+        })();
+    </script>
     <script>
         const loginForm = document.getElementById('loginForm');
         const identifierInput = document.getElementById('identifier');

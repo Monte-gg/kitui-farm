@@ -1,6 +1,7 @@
 /* Apply the account's saved theme before the page paints. */
 (function () {
-    const THEME_KEY = 'kituiFarmTheme';
+    const THEME_KEY = 'kitui_farm_theme';
+    const LEGACY_THEME_KEY = 'kituiFarmTheme';
     const SESSION_KEY = 'kituiFarmSession';
     const TOKEN_KEY = 'kituiFarmToken';
     const CLEAN_SLATE_EPOCH = '2026-11-20-live-v1';
@@ -8,9 +9,11 @@
     try {
         if (localStorage.getItem('kituiFarmCleanSlateEpoch') !== CLEAN_SLATE_EPOCH) {
             const preserve = new Set([
+                'kitui_farm_theme',
                 'kituiFarmTheme',
                 'kituiFarmApkDismissed_107',
-                'kituiFarmSiteVersion'
+                'kituiFarmSiteVersion',
+                'kitui_farm_version'
             ]);
             Object.keys(localStorage).forEach((key) => {
                 if (!preserve.has(key) && (key.startsWith('kituiFarm') || key.startsWith('kituiApk') || key.startsWith('kf'))) {
@@ -47,6 +50,11 @@
             session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY) || 'null');
         } catch (_) { /* A malformed session should not prevent public pages loading. */ }
 
+        try {
+            const direct = localStorage.getItem(THEME_KEY);
+            if (['system', 'light', 'dark'].includes(direct)) return direct;
+        } catch (_) {}
+
         if (session) {
             const accountId = session.userId || session.id;
             if (accountId) {
@@ -61,20 +69,43 @@
         }
 
         try {
-            const theme = localStorage.getItem(THEME_KEY);
-            if (['system', 'light', 'dark'].includes(theme)) return theme;
+            const legacy = localStorage.getItem(LEGACY_THEME_KEY);
+            if (['system', 'light', 'dark'].includes(legacy)) return legacy;
         } catch (_) { /* Private browsing may disable storage. */ }
-        return 'system';
+        return 'light';
     }
 
     function applyTheme(theme) {
         const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         const resolved = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
         document.documentElement.dataset.theme = resolved;
+        document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', String(resolved === 'dark'));
+            btn.setAttribute('aria-label', resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+            const label = btn.querySelector('[data-theme-label]');
+            if (label) label.textContent = resolved === 'dark' ? 'Light' : 'Dark';
+        });
         if (isApp && window.KituiAndroid && typeof window.KituiAndroid.setThemeMode === 'function') {
             try { window.KituiAndroid.setThemeMode(resolved === 'dark'); } catch (_) {}
         }
+        window.dispatchEvent(new CustomEvent('kitui-theme-change', { detail: { theme: resolved } }));
     }
+
+    window.kituiTheme = {
+        get() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; },
+        set(mode) {
+            const next = ['light', 'dark', 'system'].includes(mode) ? mode : 'light';
+            try {
+                localStorage.setItem(THEME_KEY, next);
+                localStorage.setItem(LEGACY_THEME_KEY, next);
+            } catch (_) {}
+            applyTheme(next);
+            return this.get();
+        },
+        toggle() {
+            return this.set(this.get() === 'dark' ? 'light' : 'dark');
+        }
+    };
 
     applyTheme(readStoredTheme());
 
