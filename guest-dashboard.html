@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="api-base.js?v=2"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <script src="theme-init.js?v=4"></script>
+    <meta name="theme-color" content="#08723d">
+    <title>Explore KITUI FARM · Guest Dashboard</title>
+    <style>
+        :root {
+            --green: #08723d; --green-dark: #17472c; --green-light: #e5f0d8;
+            --ink: #342718; --muted: #667365; --line: #e5dcc6;
+            --bg: #fbf8ed; --surface: #ffffff; --accent: #d77b20;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        :root[data-theme="dark"] {
+            --green: #83bd76; --green-dark: #b7dcae; --green-light: #263b27;
+            --ink: #e8eee6; --muted: #a6b1a3; --line: #39453a;
+            --bg: #151b15; --surface: #202820;
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); line-height: 1.5; }
+        .topbar { position: sticky; top: 0; z-index: 10; background: var(--surface); border-bottom: 1px solid var(--line); }
+        .topbar-inner, main { width: min(1160px, calc(100% - 32px)); margin: auto; }
+        .topbar-inner { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0; }
+        .brand { display: inline-flex; align-items: center; gap: 9px; color: var(--green-dark); font-size: 19px; font-weight: 850; text-decoration: none; }
+        .badge-guest { padding: 3px 9px; border-radius: 999px; background: var(--green-light); color: var(--green-dark); font-size: 11px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
+        .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 650; text-decoration: none; cursor: pointer; }
+        .button.primary { border-color: var(--green); background: var(--green); color: #fff; }
+        .button:hover { filter: brightness(.95); }
+        main { padding: 26px 0 60px; }
+        .hero { padding: clamp(22px, 4vw, 34px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(135deg, var(--green-light), var(--surface)); margin-bottom: 24px; }
+        .eyebrow { margin: 0 0 6px; color: var(--green); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+        .hero h1 { margin: 0 0 8px; color: var(--green-dark); font-size: clamp(26px, 5vw, 38px); line-height: 1.15; }
+        .hero p { margin: 0 0 18px; max-width: 68ch; color: var(--muted); }
+        .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+        .section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin: 28px 0 14px; }
+        .section-head h2 { margin: 0; color: var(--green-dark); font-size: 22px; }
+        .section-head p { margin: 3px 0 0; color: var(--muted); font-size: 14px; }
+        .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+        .search-input { flex: 1 1 240px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+        .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+        .pill { min-height: 40px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+        .pill.active { border-color: var(--green); background: var(--green); color: #fff; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 16px; }
+        .card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 4px 16px rgba(23,71,44,.04); }
+        .thumb { height: 155px; display: grid; place-items: center; background: var(--green-light); font-size: 42px; overflow: hidden; }
+        .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .card-body { flex: 1; display: flex; flex-direction: column; padding: 15px; gap: 6px; }
+        .cat { font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--green); }
+        .card h3 { margin: 0; color: var(--green-dark); font-size: 17px; }
+        .meta { margin: 0; color: var(--muted); font-size: 13px; }
+        .price { margin: 4px 0 8px; color: var(--green-dark); font-size: 18px; font-weight: 800; }
+        .card-actions { margin-top: auto; display: flex; gap: 8px; }
+        .card-actions .button { flex: 1; min-height: 38px; font-size: 13px; padding: 6px 10px; }
+        .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+        .feature { padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+        .feature h3 { margin: 0 0 6px; color: var(--green-dark); font-size: 16px; }
+        .feature p { margin: 0; color: var(--muted); font-size: 13.5px; }
+        .charges-box { margin-top: 24px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+        .charges-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
+        .charge-item { padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+        .charge-item strong { display: block; color: var(--green-dark); font-size: 14px; }
+        .charge-item span { color: var(--muted); font-size: 12.5px; }
+        .status-msg { color: var(--muted); font-size: 14px; padding: 14px 0; }
+        dialog.gate-dialog { max-width: 420px; width: calc(100% - 28px); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
+        dialog.gate-dialog::backdrop { background: rgba(15, 32, 18, .48); }
+        dialog.gate-dialog h2 { margin: 0 0 8px; color: var(--green-dark); font-size: 20px; }
+        dialog.gate-dialog p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+        .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+        [hidden] { display: none !important; }
+    </style>
+    <script src="site-only.js?v=2" defer></script>
+    <script defer src="update-notification.js?v=5"></script>
+    <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
+    <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
+    <script src="brand.js?v=6" defer></script>
+    <link rel="stylesheet" href="mobile-layout.css?v=2">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="guest-dashboard.html">🌱 KITUI FARM <span class="badge-guest">Guest</span></a>
+            <nav class="top-actions" aria-label="Guest navigation">
+                <a class="button" href="about-us.html">About</a>
+                <a class="button" href="customer-service.html">Support</a>
+                <a class="button primary" id="myDashboardLink" href="buyer-dashboard.html" hidden>My Dashboard →</a>
+                <a class="button" id="loginLink" href="login.html">Log In</a>
+                <a class="button primary" id="signupLink" href="signup.html">Create Account</a>
+            </nav>
+        </div>
+    </header>
+
+    <main>
+        <section class="hero" aria-labelledby="guestHeading">
+            <p class="eyebrow">Guest Preview · Kitui County Direct Marketplace</p>
+            <h1 id="guestHeading">Fresh produce direct from Kitui farmers</h1>
+            <p>Browse live farm listings, compare prices, and see how KITUI FARM protects buyers and farmers before you create an account.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="signup.html">Create Free Account</a>
+                <a class="button" href="login.html">Log In</a>
+                <a class="button" href="#marketplace">Browse Produce ↓</a>
+            </div>
+        </section>
+
+        <section id="marketplace" aria-labelledby="marketHeading">
+            <div class="section-head">
+                <div>
+                    <h2 id="marketHeading">Live Marketplace Preview</h2>
+                    <p>Explore available crops from local farmers. Sign in or create an account to order or message a farmer.</p>
+                </div>
+            </div>
+            <div class="toolbar">
+                <input class="search-input" id="searchInput" type="search" placeholder="Search crops, farmers, or locations (e.g. mangoes, Mutomo)…">
+                <div class="pills" id="categoryPills" role="group" aria-label="Filter by category">
+                    <button class="pill active" type="button" data-category="All">All</button>
+                    <button class="pill" type="button" data-category="Fruits">Fruits</button>
+                    <button class="pill" type="button" data-category="Vegetables">Vegetables</button>
+                    <button class="pill" type="button" data-category="Grains & Pulses">Grains &amp; Pulses</button>
+                    <button class="pill" type="button" data-category="Roots & Tubers">Roots &amp; Tubers</button>
+                </div>
+            </div>
+            <p class="status-msg" id="listingsStatus">Loading fresh produce listings…</p>
+            <div class="grid" id="listingsGrid"></div>
+        </section>
+
+        <section aria-labelledby="featuresHeading">
+            <div class="section-head">
+                <div>
+                    <h2 id="featuresHeading">What you unlock with a free account</h2>
+                    <p>One platform for buyers, farmers, M-Pesa escrow protection, and instant payouts.</p>
+                </div>
+            </div>
+            <div class="features">
+                <article class="feature">
+                    <h3>🛡️ M-Pesa Escrow Checkout</h3>
+                    <p>Pay safely with M-Pesa STK Push. Your money is held safely until delivery is confirmed.</p>
+                </article>
+                <article class="feature">
+                    <h3>🚜 Farmer Store &amp; Payouts</h3>
+                    <p>List produce with photos or videos, track orders, and withdraw earnings to M-Pesa for free (min KES 200).</p>
+                </article>
+                <article class="feature">
+                    <h3>💬 Direct Farmer-Buyer Chat</h3>
+                    <p>Ask farmers about freshness, bulk pricing, and delivery timelines directly inside the app.</p>
+                </article>
+                <article class="feature">
+                    <h3>💼 Built-in KES Wallet</h3>
+                    <p>Top up with M-Pesa, pay for orders instantly, transfer to other wallets for free, and track every receipt.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="charges-box" aria-labelledby="chargesHeading">
+            <h2 id="chargesHeading" style="margin:0;color:var(--green-dark);font-size:20px">Transparent Transaction Charges</h2>
+            <p style="margin:4px 0 0;color:var(--muted);font-size:13.5px">No hidden fees—see every charge upfront before signing up.</p>
+            <div class="charges-grid">
+                <div class="charge-item"><strong>M-Pesa Deposits &amp; Checkout</strong><span>KES 5 – 35 tiered service fee (covers M-Pesa &amp; escrow)</span></div>
+                <div class="charge-item"><strong>Farmer Sales Success Fee</strong><span>3% charged only after delivery is confirmed</span></div>
+                <div class="charge-item"><strong>M-Pesa Withdrawals</strong><span>Free (KES 0) · Minimum KES 200</span></div>
+                <div class="charge-item"><strong>Wallet Transfers</strong><span>Free (KES 0) between KITUI FARM wallets</span></div>
+            </div>
+        </section>
+    </main>
+
+    <dialog class="gate-dialog" id="guestGateDialog" aria-labelledby="gateTitle">
+        <h2 id="gateTitle">Create a free account to continue</h2>
+        <p id="gateMessage">Sign up or log in to place orders, message farmers, and use M-Pesa escrow protection.</p>
+        <div class="dialog-actions">
+            <button class="button" type="button" id="closeGateBtn">Keep browsing</button>
+            <a class="button" href="login.html">Log In</a>
+            <a class="button primary" href="signup.html">Create Account</a>
+        </div>
+    </dialog>
+
+    <script>
+        let allListings = [];
+        let activeCategory = 'All';
+
+        // If already signed in, show quick return button to their dashboard
+        try {
+            const rawSession = sessionStorage.getItem('kituiFarmSession') || localStorage.getItem('kituiFarmSession');
+            const token = sessionStorage.getItem('kituiFarmToken') || localStorage.getItem('kituiFarmToken');
+            if (rawSession && token) {
+                const session = JSON.parse(rawSession);
+                if (session && session.userId && ['buyer', 'farmer'].includes(session.role)) {
+                    const link = document.getElementById('myDashboardLink');
+                    link.href = session.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
+                    link.hidden = false;
+                    document.getElementById('loginLink').hidden = true;
+                    document.getElementById('signupLink').hidden = true;
+                }
+            }
+        } catch (_) {}
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+        }
+        function iconFor(category) {
+            return { Fruits: '🥭', Vegetables: '🍅', 'Grains & Pulses': '🌾', 'Roots & Tubers': '🥔' }[category] || '🌱';
+        }
+
+        function renderListings() {
+            const query = document.getElementById('searchInput').value.trim().toLowerCase();
+            const filtered = allListings.filter(item => {
+                const matchesCat = activeCategory === 'All' || item.category === activeCategory;
+                const matchesQuery = !query || `${item.name} ${item.sellerName} ${item.category} ${item.location}`.toLowerCase().includes(query);
+                return matchesCat && matchesQuery;
+            });
+            const status = document.getElementById('listingsStatus');
+            const grid = document.getElementById('listingsGrid');
+            if (!filtered.length) {
+                status.textContent = allListings.length ? 'No produce matches your search filter.' : 'No active listings available right now.';
+                status.hidden = false;
+                grid.innerHTML = '';
+                return;
+            }
+            status.hidden = true;
+            grid.innerHTML = filtered.map(item => `
+                <article class="card">
+                    <div class="thumb">${item.image ? `<img src="${escapeHtml(item.image)}" alt="${escapeHtml(item.name)}" loading="lazy">` : (item.hasVideo ? '▶' : iconFor(item.category))}</div>
+                    <div class="card-body">
+                        <span class="cat">${escapeHtml(item.category)}</span>
+                        <h3>${escapeHtml(item.name)}</h3>
+                        <p class="meta">Farmer: ${escapeHtml(item.sellerName)} · ${escapeHtml(item.location)}</p>
+                        <p class="meta">Available: ${Number(item.quantity).toLocaleString('en-KE')} kg · Min order ${Number(item.minimumOrder)} kg</p>
+                        <p class="price">KES ${Number(item.price).toLocaleString('en-KE')} / kg</p>
+                        <div class="card-actions">
+                            <button class="button primary" type="button" data-guest-action="order" data-item="${escapeHtml(item.name)}">Order</button>
+                            <button class="button" type="button" data-guest-action="chat" data-item="${escapeHtml(item.name)}">Message</button>
+                        </div>
+                    </div>
+                </article>
+            `).join('');
+        }
+
+        document.getElementById('searchInput').addEventListener('input', renderListings);
+        document.getElementById('categoryPills').addEventListener('click', event => {
+            const pill = event.target.closest('button[data-category]');
+            if (!pill) return;
+            activeCategory = pill.dataset.category;
+            document.querySelectorAll('#categoryPills .pill').forEach(btn => btn.classList.toggle('active', btn === pill));
+            renderListings();
+        });
+
+        const gateDialog = document.getElementById('guestGateDialog');
+        document.getElementById('closeGateBtn').addEventListener('click', () => gateDialog.close());
+        document.getElementById('listingsGrid').addEventListener('click', event => {
+            const btn = event.target.closest('button[data-guest-action]');
+            if (!btn) return;
+            const action = btn.dataset.guestAction;
+            const itemName = btn.dataset.item || 'this produce';
+            document.getElementById('gateTitle').textContent = action === 'chat'
+                ? `Sign in to message about ${itemName}`
+                : `Sign in to order ${itemName}`;
+            document.getElementById('gateMessage').textContent = action === 'chat'
+                ? 'Create a free KITUI FARM account or log in to chat directly with farmers.'
+                : 'Create a free KITUI FARM account or log in to add items to your cart and pay safely with M-Pesa escrow.';
+            gateDialog.showModal();
+        });
+
+        fetch('/api/public/listings')
+            .then(res => res.ok ? res.json() : Promise.reject(new Error('Could not load marketplace listings.')))
+            .then(data => {
+                allListings = Array.isArray(data.listings) ? data.listings : [];
+                renderListings();
+            })
+            .catch(() => {
+                document.getElementById('listingsStatus').textContent = 'Live listings are temporarily unavailable. You can still sign up or log in above.';
+            });
+    </script>
+</body>
+</html>

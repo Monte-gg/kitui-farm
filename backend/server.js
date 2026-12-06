@@ -29,7 +29,7 @@ const STATIC_ASSETS = [
 ];
 const PAGES = [
     'about-us.html', 'buyer-dashboard.html', 'chat.html', 'customer-service.html', 'email-verify.html', 'farmer-dashboard.html', 'farmer-store.html',
-    'forgot-password.html', 'index.html', 'login.html', 'notifications.html', 'payment.html', 'profile.html', 'receipt.html', 'receipts.html',
+    'forgot-password.html', 'guest-dashboard.html', 'index.html', 'login.html', 'notifications.html', 'payment.html', 'profile.html', 'receipt.html', 'receipts.html',
     'settings.html', 'signup.html', 'wallet.html'
 ];
 
@@ -3017,6 +3017,29 @@ function createApp(options = {}) {
         res.status(204).end();
     });
 
+    app.get('/api/public/listings', async (_req, res, next) => {
+        try {
+            let rows = await store.all(`SELECT listings.* FROM listings
+                WHERE listings.quantity > 0 AND EXISTS (
+                    SELECT 1 FROM users WHERE users.id = listings.farmer_id AND users.role = 'farmer'
+                ) ORDER BY listings.created_at DESC LIMIT 60`);
+            if (!rows.length) {
+                rows = await store.all('SELECT * FROM listings WHERE quantity > 0 ORDER BY created_at DESC LIMIT 60');
+            }
+            res.json({
+                listings: rows.map(row => {
+                    const item = publicListing(row);
+                    return {
+                        id: item.id, sellerName: item.sellerName, name: item.name, category: item.category,
+                        quantity: item.quantity, minimumOrder: item.minimumOrder, price: item.price,
+                        location: item.location, image: item.image, hasVideo: Boolean(item.videoUrl),
+                        createdAt: item.createdAt
+                    };
+                })
+            });
+        } catch (error) { next(error); }
+    });
+
     app.get('/api/listings', auth, async (req, res) => {
         if (req.query.scope === 'mine' && req.user.role !== 'farmer') return res.status(403).json({ error: 'A farmer account is required.' });
         const rows = req.query.scope === 'mine'
@@ -4327,7 +4350,7 @@ function createApp(options = {}) {
         }
     });
 
-    app.get('/', (req, res) => res.sendFile('login.html', { root: ROOT, dotfiles: 'allow' }));
+    app.get('/', (req, res) => res.sendFile('guest-dashboard.html', { root: ROOT, dotfiles: 'allow' }));
     app.get('/version.json', (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         try {

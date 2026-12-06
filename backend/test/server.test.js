@@ -75,6 +75,10 @@ test('serves the health endpoint and existing app pages', async () => {
     const versionResponse = await fetch(`${baseUrl}/version.json`);
     assert.equal(versionResponse.status, 200);
     assert.match((await versionResponse.json()).version, /^\d+\.\d+/);
+    assert.equal((await fetch(`${baseUrl}/guest-dashboard.html`)).status, 200);
+    const publicListings = await request('/api/public/listings');
+    assert.equal(publicListings.status, 200);
+    assert.ok(Array.isArray(publicListings.data.listings) && publicListings.data.listings.length > 0);
 });
 
 test('authenticates users, rejects duplicate identities, and uses an HTTP-only cookie', async () => {
