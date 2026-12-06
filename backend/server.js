@@ -2109,7 +2109,7 @@ function createApp(options = {}) {
                     if (prior.status === 'failed') return res.status(409).json({ error: priorDetails.mpesaResultDescription || 'The previous M-Pesa request did not complete. You can start a new deposit.' });
                     return res.json({ operation: { id: prior.id, status: prior.status, amount: cents / 100, phone: priorDetails.payerPhone, message: prior.status === 'completed' ? 'Payment received and wallet credited.' : 'M-Pesa request already started. Check your phone and wait for confirmation.' } });
                 }
-                await getActiveWallet(req.user.id);
+                const activeWallet = await getActiveWallet(req.user.id);
                 const pending = await store.get("SELECT COUNT(*) AS total FROM wallet_operations WHERE user_id = ? AND kind = 'deposit' AND status IN ('pending', 'processing')", [req.user.id]);
                 if (Number(pending.total) >= 3) return res.status(429).json({ error: 'You have M-Pesa deposits waiting for confirmation. Finish or wait for those before starting another.' });
                 const id = crypto.randomUUID();
@@ -2121,6 +2121,8 @@ function createApp(options = {}) {
                 const totalPayableCents = cents + serviceFeeCents;
                 const details = {
                     payerPhone: phone,
+                    walletId: activeWallet.wallet_id,
+                    accountReference: 'KITUI FARM',
                     paymentProvider: 'ProwlPay',
                     prowlpayEnvironment: prowlpayConfig().environment,
                     deposit_amount_cents: cents,
@@ -2137,7 +2139,9 @@ function createApp(options = {}) {
                     stkResult = await callProwlpay('/stk-push', {
                         phone: phone.slice(1),
                         amount: totalPayableKes,
-                        reference: `wallet:${id}`,
+                        reference: 'KITUI FARM',
+                        account_reference: 'KITUI FARM',
+                        external_reference: `wallet:${id}`,
                         description: `KITUI FARM Wallet Deposit (KES ${depositAmountKes} + KES ${serviceFeeKes} fee)`
                     });
                 } catch (stkError) {
@@ -2146,12 +2150,23 @@ function createApp(options = {}) {
                         [JSON.stringify({ ...details, mpesaInitiationError: stkError.message, mpesaResultDescription: stkError.message }), failedAt, id]);
                     return res.status(stkError.status || 502).json({ error: stkError.message });
                 }
-                const providerRef = text(
-                    stkResult.transaction_id || stkResult.transactionId || stkResult.CheckoutRequestID || stkResult.id || stkResult.data?.transaction_id || stkResult.data?.id,
+                const checkoutRequestId = text(
+                    stkResult.CheckoutRequestID || stkResult.checkout_request_id || stkResult.data?.CheckoutRequestID || stkResult.data?.checkout_request_id,
                     120
-                ) || `wallet:${id}`;
-                await store.run('UPDATE wallet_operations SET payment_reference = ?, updated_at = ? WHERE id = ?',
-                    [providerRef, new Date().toISOString(), id]);
+                );
+                const transactionId = text(
+                    stkResult.transaction_id || stkResult.transactionId || stkResult.id || stkResult.data?.transaction_id || stkResult.data?.id,
+                    120
+                );
+                const providerRef = checkoutRequestId || transactionId || `wallet:${id}`;
+                const updatedDetails = {
+                    ...details,
+                    providerReference: providerRef,
+                    ...(checkoutRequestId ? { checkoutRequestId } : {}),
+                    ...(transactionId ? { transactionId } : {})
+                };
+                await store.run('UPDATE wallet_operations SET payment_reference = ?, details_json = ?, updated_at = ? WHERE id = ?',
+                    [providerRef, JSON.stringify(updatedDetails), new Date().toISOString(), id]);
                 return res.status(201).json({
                     operation: {
                         id, status: 'processing',
@@ -3715,7 +3730,9 @@ function createApp(options = {}) {
                 stkResult = await callProwlpay('/stk-push', {
                     phone: phoneDigits,
                     amount: amountKes,
-                    reference: checkoutKey,
+                    reference: 'KITUI FARM',
+                    account_reference: 'KITUI FARM',
+                    external_reference: checkoutKey,
                     description: `KITUI FARM Order ${orderIds}`.slice(0, 100)
                 });
             } catch (stkError) {
@@ -3736,7 +3753,7 @@ function createApp(options = {}) {
             }
 
             const providerRef = text(
-                stkResult.transaction_id || stkResult.transactionId || stkResult.CheckoutRequestID || stkResult.id || stkResult.data?.transaction_id || stkResult.data?.id,
+                stkResult.CheckoutRequestID || stkResult.checkout_request_id || stkResult.transaction_id || stkResult.transactionId || stkResult.id || stkResult.data?.CheckoutRequestID || stkResult.data?.checkout_request_id || stkResult.data?.transaction_id || stkResult.data?.id,
                 120
             ) || checkoutKey;
             await store.run(`
@@ -3824,11 +3841,18 @@ function createApp(options = {}) {
             const body = req.body && typeof req.body === 'object' ? req.body : {};
             const payload = body.data && typeof body.data === 'object' ? body.data : body;
             const eventName = String(body.event || body.type || payload.status || '').trim().toLowerCase();
-            const reference = text(payload.reference || payload.external_reference || body.reference, 120);
-            const providerRef = text(payload.transaction_id || payload.transactionId || payload.CheckoutRequestID || payload.id || body.transaction_id, 120);
+            const externalRef = text(payload.external_reference || body.external_reference || payload.reference || body.reference, 120);
+            const providerCandidates = [...new Set([
+                text(payload.CheckoutRequestID || body.CheckoutRequestID, 120),
+                text(payload.checkout_request_id || body.checkout_request_id, 120),
+                text(payload.transaction_id || body.transaction_id, 120),
+                text(payload.transactionId || body.transactionId, 120),
+                text(payload.id || body.id, 120)
+            ].filter(Boolean))];
+            const providerRef = providerCandidates[0] || '';
             const mpesaReceipt = text(payload.mpesa_receipt_number || payload.mpesaReceiptNumber || payload.receipt || payload.receipt_number, 64);
 
-            if (!reference && !providerRef) {
+            if (!externalRef && !providerRef) {
                 return res.status(400).json({ error: 'Webhook payload missing transaction reference.' });
             }
 
@@ -3837,11 +3861,32 @@ function createApp(options = {}) {
             const isFailure = ['payment.failed', 'payment.cancelled', 'stk.failed', 'failed', 'cancelled', 'expired'].includes(eventName)
                 || ['failed', 'cancelled', 'expired'].includes(String(payload.status || '').trim().toLowerCase());
 
-            // Check if this webhook is for a ProwlPay wallet deposit (reference = "wallet:<operationId>")
-            const walletOpId = reference.startsWith('wallet:') ? reference.slice(7) : '';
-            const walletOp = walletOpId
-                ? await store.get("SELECT * FROM wallet_operations WHERE id = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'", [walletOpId])
-                : (providerRef ? await store.get("SELECT * FROM wallet_operations WHERE payment_reference = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'", [providerRef]) : null);
+            // 1. Look up pending ProwlPay wallet deposit by CheckoutRequestID / transaction_id, or legacy wallet:<id>
+            let walletOp = null;
+            for (const candidate of providerCandidates) {
+                walletOp = await store.get(
+                    "SELECT * FROM wallet_operations WHERE payment_reference = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'",
+                    [candidate]
+                );
+                if (walletOp) break;
+            }
+            if (!walletOp && externalRef.startsWith('wallet:')) {
+                walletOp = await store.get(
+                    "SELECT * FROM wallet_operations WHERE id = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'",
+                    [externalRef.slice(7)]
+                );
+            }
+            if (!walletOp && providerCandidates.length) {
+                const pendingDeposits = await store.all(
+                    "SELECT * FROM wallet_operations WHERE kind = 'deposit' AND channel = 'prowlpay_stk' AND status IN ('pending', 'processing') ORDER BY created_at DESC LIMIT 50"
+                );
+                walletOp = pendingDeposits.find(row => {
+                    try {
+                        const d = JSON.parse(row.details_json || '{}');
+                        return providerCandidates.includes(d.checkoutRequestId) || providerCandidates.includes(d.transactionId) || providerCandidates.includes(d.providerReference);
+                    } catch { return false; }
+                }) || null;
+            }
             if (walletOp) {
                 if (['completed', 'failed', 'rejected'].includes(walletOp.status)) {
                     return res.status(200).json({ received: true, duplicate: true, status: walletOp.status });
@@ -3886,9 +3931,14 @@ function createApp(options = {}) {
                 return res.status(200).json({ received: true, status: isSuccess ? 'completed' : 'failed' });
             }
 
-            const checkout = reference
-                ? await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? OR provider_reference = ?', [reference, providerRef || reference])
-                : await store.get('SELECT * FROM checkout_requests WHERE provider_reference = ?', [providerRef]);
+            let checkout = null;
+            for (const candidate of providerCandidates) {
+                checkout = await store.get('SELECT * FROM checkout_requests WHERE provider_reference = ?', [candidate]);
+                if (checkout) break;
+            }
+            if (!checkout && externalRef) {
+                checkout = await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? OR provider_reference = ?', [externalRef, externalRef]);
+            }
             if (!checkout) {
                 return res.status(200).json({ received: true, ignored: true });
             }

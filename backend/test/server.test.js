@@ -944,11 +944,12 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         assert.equal(depositRes.data.operation.serviceFee, 10);
         assert.equal(depositRes.data.operation.totalPayable, 510);
         assert.equal(prowlpayCalls[stkCountBefore].body.amount, 510);
+        assert.equal(prowlpayCalls[stkCountBefore].body.reference, 'KITUI FARM');
+        assert.equal(prowlpayCalls[stkCountBefore].body.account_reference, 'KITUI FARM');
 
-        const depositOpId = depositRes.data.operation.id;
         const depositWh = JSON.stringify({
             event: 'payment.success',
-            data: { reference: `wallet:${depositOpId}`, mpesa_receipt_number: 'DEP510OK99', status: 'completed' }
+            data: { reference: 'KITUI FARM', transaction_id: 'PWP-STK-001', mpesa_receipt_number: 'DEP510OK99', status: 'completed' }
         });
         const depositSig = crypto.createHmac('sha256', process.env.PROWLPAY_WEBHOOK_SECRET).update(depositWh).digest('hex');
         const depositWhRes = await req('/api/prowlpay-webhook', {
