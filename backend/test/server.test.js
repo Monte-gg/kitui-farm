@@ -1058,9 +1058,11 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
     const prevApiKey = process.env.PROWLPAY_API_KEY;
     const prevWebhookSecret = process.env.PROWLPAY_WEBHOOK_SECRET;
     const prevEnv = process.env.PROWLPAY_ENV;
+    const prevFee = process.env.PROWLPAY_PLATFORM_FEE_PERCENT;
     process.env.PROWLPAY_API_KEY = 'pwp_test_secret_123';
     process.env.PROWLPAY_WEBHOOK_SECRET = 'pwp_whsec_test_456';
     process.env.PROWLPAY_ENV = 'sandbox';
+    delete process.env.PROWLPAY_PLATFORM_FEE_PERCENT;
 
     const localApp = createApp({ dbPath: ':memory:', prowlpayFetch });
     const localServer = localApp.app.listen(0, '127.0.0.1');
@@ -1140,13 +1142,14 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         assert.equal(statusCheck.data.orders[0].status, 'Paid');
         assert.equal(statusCheck.data.orders[0].payoutReleased, false);
 
-        // 4. Confirm delivery -> Releases KES 500 to farmer wallet, prevents double credit
+        // 4. Confirm delivery -> Deducts default 3% fee (KES 15) and credits 97% (KES 485) to farmer wallet
         const confirm1 = await req('/api/confirm-delivery', {
             method: 'POST', cookie: buyerRes.cookie, body: { orderId }
         });
         assert.equal(confirm1.status, 200);
         assert.equal(confirm1.data.released, true);
-        assert.equal(confirm1.data.creditedAmount, 500);
+        assert.equal(confirm1.data.platformFee, 15);
+        assert.equal(confirm1.data.creditedAmount, 485);
 
         const confirm2 = await req('/api/confirm-delivery', {
             method: 'POST', cookie: buyerRes.cookie, body: { orderId }
@@ -1155,17 +1158,29 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         assert.equal(confirm2.data.alreadyReleased, true);
 
         const farmerWallet = await req('/api/wallet', { cookie: farmerRes.cookie });
-        assert.equal(farmerWallet.data.wallet.balance, 500);
+        assert.equal(farmerWallet.data.wallet.balance, 485);
+        const payoutTx = farmerWallet.data.transactions.find(tx => tx.type === 'delivery_payout');
+        assert.ok(payoutTx);
+        assert.match(payoutTx.description, /Platform fee \(3%\) -KES 15\.00/);
+        assert.match(payoutTx.description, /Net credited KES 485\.00/);
 
-        // 5. Farmer withdraws KES 300 via ProwlPay B2C
+        // 5. Farmer withdrawal under KES 200 is rejected; KES 200+ succeeds with KES 0 withdrawal fee
+        const tooSmallWithdraw = await req('/api/withdraw', {
+            method: 'POST', cookie: farmerRes.cookie,
+            body: { amount: 199, phone: '0711111111', idempotencyKey: crypto.randomUUID() }
+        });
+        assert.equal(tooSmallWithdraw.status, 400);
+        assert.equal(tooSmallWithdraw.data.error, 'Minimum M-Pesa withdrawal is KES 200.');
+
         const withdrawRes = await req('/api/withdraw', {
             method: 'POST', cookie: farmerRes.cookie,
             body: { amount: 300, phone: '0711111111', idempotencyKey: crypto.randomUUID() }
         });
         assert.equal(withdrawRes.status, 201);
         assert.equal(withdrawRes.data.operation.status, 'completed');
+        assert.equal(withdrawRes.data.operation.fee, 0);
         const farmerWalletAfter = await req('/api/wallet', { cookie: farmerRes.cookie });
-        assert.equal(farmerWalletAfter.data.wallet.balance, 200);
+        assert.equal(farmerWalletAfter.data.wallet.balance, 185);
 
         // 6. Second order refunded before release via ProwlPay B2C
         const checkout2 = crypto.randomUUID();
@@ -1192,5 +1207,6 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         if (prevApiKey === undefined) delete process.env.PROWLPAY_API_KEY; else process.env.PROWLPAY_API_KEY = prevApiKey;
         if (prevWebhookSecret === undefined) delete process.env.PROWLPAY_WEBHOOK_SECRET; else process.env.PROWLPAY_WEBHOOK_SECRET = prevWebhookSecret;
         if (prevEnv === undefined) delete process.env.PROWLPAY_ENV; else process.env.PROWLPAY_ENV = prevEnv;
+        if (prevFee === undefined) delete process.env.PROWLPAY_PLATFORM_FEE_PERCENT; else process.env.PROWLPAY_PLATFORM_FEE_PERCENT = prevFee;
     }
 });

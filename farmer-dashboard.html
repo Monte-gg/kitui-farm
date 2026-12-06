@@ -442,6 +442,13 @@
             if (['Cash on delivery', 'Paid', 'Paid with wallet', 'Payment pending (demo)'].includes(current)) return [current, 'Processing'];
             return [current];
         }
+        let platformFeePercent = 3;
+        function farmerNetAmount(subtotal, paymentMethod) {
+            if (paymentMethod !== 'M-Pesa (ProwlPay)' || platformFeePercent <= 0) return subtotal;
+            const subtotalCents = Math.round(Number(subtotal) * 100);
+            const feeCents = Math.round(subtotalCents * (platformFeePercent / 100));
+            return (subtotalCents - feeCents) / 100;
+        }
         function render() {
             const listings = myListings();
             const searchQuery = document.getElementById('inventorySearchInput').value.trim().toLowerCase();
@@ -450,8 +457,11 @@
             const orders = loadData('kituiFarmOrders');
             const myOrders = orders.filter(order => farmerItems(order).length > 0);
             const earnings = myOrders.filter(order => ['Paid', 'Processing', 'Packed', 'Dispatched', 'Out for delivery', 'Delivered', 'Completed'].includes(order.status))
-                .reduce((sum, order) => sum + farmerItems(order).reduce((sub, line) => sub + line.quantity * line.price, 0), 0);
-            document.getElementById('earningsMetric').textContent = `KES ${earnings.toLocaleString('en-KE')}`;
+                .reduce((sum, order) => {
+                    const subtotal = farmerItems(order).reduce((sub, line) => sub + line.quantity * line.price, 0);
+                    return sum + farmerNetAmount(subtotal, order.paymentMethod);
+                }, 0);
+            document.getElementById('earningsMetric').textContent = `KES ${earnings.toLocaleString('en-KE', { maximumFractionDigits: 2 })}`;
             const activeCount = listings.filter(item => item.quantity > 0).length;
             const pendingCount = myOrders.filter(order => !['Delivered', 'Completed', 'Cancelled', 'Refunded', 'Payment pending', 'Payment failed'].includes(order.status)).length;
             document.getElementById('listingsMetric').textContent = `${activeCount} ${activeCount === 1 ? 'crop' : 'crops'}`;
@@ -492,10 +502,14 @@
                 const confirmReleaseButton = order.paymentMethod === 'M-Pesa (ProwlPay)' && current === 'Delivered' && !order.payoutReleased
                     ? `<button class="button small" type="button" data-confirm-delivery="${escapeHtml(order.id)}" style="margin-top:6px">Confirm delivery &amp; credit wallet</button>`
                     : '';
+                const netEarnings = farmerNetAmount(total, order.paymentMethod);
+                const totalCell = order.paymentMethod === 'M-Pesa (ProwlPay)' && platformFeePercent > 0
+                    ? `KES ${total.toLocaleString('en-KE')}<br><small style="color:var(--green-dark)">Net: KES ${netEarnings.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (after ${platformFeePercent}% fee)</small>`
+                    : `KES ${total.toLocaleString('en-KE')}`;
                 return `<tr>
                     <td>${escapeHtml(order.id)}</td><td>${escapeHtml(orderedAt)}</td><td>${escapeHtml(order.buyerName)}</td>
                     <td>${relevant.map(line => `${escapeHtml(line.name)} × ${line.quantity} kg`).join('<br>')}</td>
-                    <td>KES ${total.toLocaleString('en-KE')}</td><td>${escapeHtml(order.paymentMethod || 'Not recorded')}${order.mpesaReceipt ? `<br><small>${escapeHtml(order.mpesaReceipt)}</small>` : ''}${escrowBadge}</td><td>${escapeHtml(order.address)}</td>
+                    <td>${totalCell}</td><td>${escapeHtml(order.paymentMethod || 'Not recorded')}${order.mpesaReceipt ? `<br><small>${escapeHtml(order.mpesaReceipt)}</small>` : ''}${escrowBadge}</td><td>${escapeHtml(order.address)}</td>
                     <td><span class="status-pill">${escapeHtml(current)}</span></td>
                     <td>${allowed.length > 1 ? `<select class="order-status-select" data-order="${escapeHtml(order.id)}" aria-label="Update order ${escapeHtml(order.id)} delivery status">
                         ${allowed.map(status => `<option ${status === current ? 'selected' : ''}>${status}</option>`).join('')}
@@ -1050,10 +1064,14 @@
 
         (async () => {
             try {
-                const [listingResult, orderResult] = await Promise.all([
+                const [listingResult, orderResult, prowlpayCfg] = await Promise.all([
                     apiRequest('/api/listings?scope=mine'),
-                    apiRequest('/api/orders')
+                    apiRequest('/api/orders'),
+                    apiRequest('/api/prowlpay/config').catch(() => null)
                 ]);
+                if (prowlpayCfg && Number.isFinite(Number(prowlpayCfg.platformFeePercent))) {
+                    platformFeePercent = Number(prowlpayCfg.platformFeePercent);
+                }
                 saveData('kituiFarmListings', listingResult.listings);
                 saveData('kituiFarmOrders', orderResult.orders);
                 render();

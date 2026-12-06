@@ -40,9 +40,9 @@
                 <section class="notice" id="depositNotice" hidden aria-live="polite"></section>
             </section>
 
-            <section class="card"><h2>Withdraw to M-Pesa</h2><p class="hint" id="withdrawalGuidance">Checking M-Pesa withdrawal availability…</p>
+            <section class="card"><h2>Withdraw to M-Pesa</h2><p class="hint" style="font-weight:700;color:var(--dark);margin-bottom:6px">Free M-Pesa withdrawals · Minimum KES 200</p><p class="hint" id="withdrawalGuidance">Checking M-Pesa withdrawal availability…</p>
                 <form id="withdrawalForm" novalidate>
-                    <div class="field"><label for="withdrawAmount">Amount (KES)</label><input id="withdrawAmount" type="number" min="10" max="250000" step="1" inputmode="numeric" placeholder="e.g. 1000" required></div>
+                    <div class="field"><label for="withdrawAmount">Amount (KES)</label><input id="withdrawAmount" type="number" min="200" max="250000" step="1" inputmode="numeric" placeholder="e.g. 500 (min 200)" required></div>
                     <div class="field"><label for="withdrawPhone">M-Pesa phone number</label><input id="withdrawPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" required><p class="hint">The payout is sent to this number through Safaricom Daraja. Check it carefully; money sent to a wrong number cannot be reversed.</p></div>
                     <button class="button primary" id="withdrawButton" type="submit">Request M-Pesa withdrawal</button>
                     <p class="message" id="withdrawMessage" role="status" aria-live="polite"></p>
@@ -294,13 +294,39 @@
             catch(error){setMessage('transferMessage',error.message,true);}finally{button.disabled=currentWallet?.status!=='active';}
         });
 
+        function validateWithdrawInput() {
+            const raw = $('withdrawAmount').value.trim();
+            const button = $('withdrawButton');
+            if (!raw) {
+                setMessage('withdrawMessage', '', false);
+                button.disabled = currentWallet?.status !== 'active';
+                return true;
+            }
+            const amount = Number(raw);
+            if (!Number.isInteger(amount) || amount < 200) {
+                setMessage('withdrawMessage', 'Minimum M-Pesa withdrawal is KES 200.', true);
+                button.disabled = true;
+                return false;
+            }
+            if (amount > 250000) {
+                setMessage('withdrawMessage', 'Maximum M-Pesa withdrawal is KES 250,000.', true);
+                button.disabled = true;
+                return false;
+            }
+            setMessage('withdrawMessage', '', false);
+            button.disabled = currentWallet?.status !== 'active';
+            return true;
+        }
+        $('withdrawAmount').addEventListener('input', validateWithdrawInput);
+
         $('withdrawalForm').addEventListener('submit', async event => {
             event.preventDefault();
             const form = event.currentTarget;
             const button = $('withdrawButton');
             const amount = Number($('withdrawAmount').value);
             const phone = kenyanPhone($('withdrawPhone').value);
-            if (!Number.isInteger(amount) || amount < 10 || amount > 250000) { setMessage('withdrawMessage', 'Enter a whole KES amount between 10 and 250,000.', true); $('withdrawAmount').focus(); return; }
+            if (!Number.isInteger(amount) || amount < 200) { setMessage('withdrawMessage', 'Minimum M-Pesa withdrawal is KES 200.', true); $('withdrawAmount').focus(); return; }
+            if (amount > 250000) { setMessage('withdrawMessage', 'Maximum M-Pesa withdrawal is KES 250,000.', true); $('withdrawAmount').focus(); return; }
             if (!phone) { setMessage('withdrawMessage', 'Enter the Safaricom number that should receive the payout.', true); $('withdrawPhone').focus(); return; }
             const production = prowlpayB2cEnabled ? prowlpayEnvironment === 'production' : darajaEnvironment === 'production';
             const confirmation = prowlpayB2cEnabled

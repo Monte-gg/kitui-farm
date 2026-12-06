@@ -96,7 +96,7 @@ services:
       - key: PROWLPAY_WEBHOOK_SECRET
         sync: false
       - key: PROWLPAY_PLATFORM_FEE_PERCENT
-        value: "0"
+        value: "3"
 
   - type: web
     name: kitui-farm-admin

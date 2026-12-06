@@ -42,8 +42,9 @@ function prowlpayConfig() {
         ? 'https://sandbox-api.prowlpay.co.ke/v1'
         : 'https://api.prowlpay.co.ke/v1';
     const baseUrl = String(process.env.PROWLPAY_BASE_URL || defaultBaseUrl).trim().replace(/\/+$/, '');
-    const rawFee = Number(process.env.PROWLPAY_PLATFORM_FEE_PERCENT || 0);
-    const platformFeePercent = Number.isFinite(rawFee) && rawFee >= 0 && rawFee <= 30 ? rawFee : 0;
+    const rawFeeValue = process.env.PROWLPAY_PLATFORM_FEE_PERCENT;
+    const rawFee = (rawFeeValue === undefined || String(rawFeeValue).trim() === '') ? 3 : Number(rawFeeValue);
+    const platformFeePercent = Number.isFinite(rawFee) && rawFee >= 0 && rawFee <= 30 ? rawFee : 3;
     return {
         environment,
         apiKey,
@@ -4274,30 +4275,33 @@ function createApp(options = {}) {
         let totalFeeCents = 0;
         for (const [farmerId, grossCents] of grossByFarmer) {
             if (!Number.isSafeInteger(grossCents) || grossCents <= 0) continue;
-            const feeCents = Math.round(grossCents * (platformFeePercent / 100));
-            const netCents = grossCents - feeCents;
-            if (netCents <= 0) continue;
+            const platformFeeCents = Math.round(grossCents * (platformFeePercent / 100));
+            const farmerNetCents = grossCents - platformFeeCents;
+            if (farmerNetCents <= 0) continue;
             await createWallet(farmerId);
             const credited = await store.run(`
                 UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
                 WHERE user_id = ? AND status = 'active' AND balance_cents <= ?
-            `, [netCents, now, farmerId, 2147483647 - netCents]);
+            `, [farmerNetCents, now, farmerId, 2147483647 - farmerNetCents]);
             if (!credited.changes) {
                 throw walletError('Farmer wallet is not active or could not receive payout.', 409);
             }
+            const breakdownDesc = platformFeeCents > 0
+                ? `Delivery payout for order ${order.id} · Subtotal KES ${(grossCents / 100).toFixed(2)}, Platform fee (${platformFeePercent}%) -KES ${(platformFeeCents / 100).toFixed(2)}, Net credited KES ${(farmerNetCents / 100).toFixed(2)}`
+                : `Delivery payout for order ${order.id} · Net credited KES ${(farmerNetCents / 100).toFixed(2)}`;
             await store.run(`
                 INSERT INTO wallet_transactions
                     (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel)
                 VALUES (?, ?, 'credit', 'delivery_payout', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_escrow')
             `, [
-                crypto.randomUUID(), farmerId, netCents,
+                crypto.randomUUID(), farmerId, farmerNetCents,
                 `prowlpay:release:${order.id}:${farmerId}`,
                 order.mpesa_receipt || order.id,
-                `Delivery confirmed payout for order ${order.id}${feeCents > 0 ? ` (after ${platformFeePercent}% fee)` : ''}`,
+                breakdownDesc,
                 actorId || null, now
             ]);
-            totalReleasedCents += netCents;
-            totalFeeCents += feeCents;
+            totalReleasedCents += farmerNetCents;
+            totalFeeCents += platformFeeCents;
         }
         return { released: true, amountCents: totalReleasedCents, feeCents: totalFeeCents };
     }
@@ -4710,8 +4714,11 @@ function createApp(options = {}) {
         const phone = normalizedPhone(req.body?.phone || req.user.phone);
         const phoneDigits = prowlpayPhoneDigits(phone);
         const idempotencyKey = text(req.body?.idempotencyKey, 120) || crypto.randomUUID();
-        if (!Number.isInteger(amount) || amount < 10 || amount > 250000) {
-            return res.status(400).json({ error: 'Enter a whole KES withdrawal amount between 10 and 250,000.' });
+        if (!Number.isInteger(amount) || amount < 200) {
+            return res.status(400).json({ error: 'Minimum M-Pesa withdrawal is KES 200.' });
+        }
+        if (amount > 250000) {
+            return res.status(400).json({ error: 'Maximum M-Pesa withdrawal is KES 250,000.' });
         }
         if (!phoneDigits) {
             return res.status(400).json({ error: 'Enter a valid Kenyan M-Pesa phone number.' });
