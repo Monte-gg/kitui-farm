@@ -23,12 +23,10 @@
                         const token = sessionStorage.getItem('kituiFarmToken') || localStorage.getItem('kituiFarmToken');
                         if (rawSession && token) {
                             const session = JSON.parse(rawSession);
-                            if (session && session.userId && session.role) {
+                            if (session && session.userId && ['buyer', 'farmer'].includes(session.role)) {
                                 sessionStorage.setItem('kituiFarmSession', rawSession);
                                 sessionStorage.setItem('kituiFarmToken', token);
-                                const dest = session.role === 'admin'
-                                    ? 'admin.html'
-                                    : (session.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html');
+                                const dest = session.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
                                 window.location.replace(dest);
                                 return;
                             }

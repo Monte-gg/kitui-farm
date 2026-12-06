@@ -12,6 +12,11 @@ const COOKIE = 'kitui_farm_session';
 // Static front ends (for example GitHub Pages) are allowed to call this API.
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://monte-gg.github.io')
     .split(',').map(origin => origin.trim()).filter(Boolean);
+const DEFAULT_ADMIN_ORIGINS = process.env.NODE_ENV === 'production'
+    ? 'https://kitui-farm-admin.onrender.com'
+    : 'https://kitui-farm-admin.onrender.com,http://127.0.0.1:3001,http://localhost:3001';
+const ADMIN_ORIGINS = (process.env.ADMIN_ORIGINS || DEFAULT_ADMIN_ORIGINS)
+    .split(',').map(origin => origin.trim()).filter(Boolean);
 const SESSION_MS = 180 * 24 * 60 * 60 * 1000;
 const DEFAULT_SETTINGS = { theme: 'system', density: 'comfortable', confirmDeletes: true };
 const CATEGORIES = new Set(['Fruits', 'Vegetables', 'Grains & Pulses', 'Roots & Tubers']);
@@ -23,7 +28,7 @@ const STATIC_ASSETS = [
     'site-only.js', 'subpage-nav.css', 'subpage-nav.js', 'sw.js', 'theme-init.js', 'update-notification.js'
 ];
 const PAGES = [
-    'about-us.html', 'admin-register.html', 'admin-signin.html', 'buyer-dashboard.html', 'chat.html', 'customer-service.html', 'email-verify.html', 'farmer-dashboard.html', 'farmer-store.html',
+    'about-us.html', 'buyer-dashboard.html', 'chat.html', 'customer-service.html', 'email-verify.html', 'farmer-dashboard.html', 'farmer-store.html',
     'forgot-password.html', 'index.html', 'login.html', 'notifications.html', 'payment.html', 'profile.html', 'receipt.html', 'receipts.html',
     'settings.html', 'signup.html', 'wallet.html'
 ];
@@ -1148,8 +1153,11 @@ async function sendPasswordChangedEmail({ email, name, baseUrl }) {
 }
 
 async function sendAdminWelcomeEmail({ email, name, baseUrl }) {
-    const configuredUrl = (process.env.PUBLIC_APP_URL || baseUrl).trim().replace(/\/$/, '');
-    const adminSignInUrl = `${configuredUrl}/admin-signin.html`;
+    const defaultAdminUrl = process.env.NODE_ENV === 'production'
+        ? 'https://kitui-farm-admin.onrender.com'
+        : 'http://127.0.0.1:3001';
+    const configuredUrl = (process.env.ADMIN_APP_URL || defaultAdminUrl || baseUrl).trim().replace(/\/$/, '');
+    const adminSignInUrl = `${configuredUrl}/signin.html`;
     await sendGmailMessage({
         email,
         subject: 'Welcome to the KITUI FARM Admin Console',
@@ -1288,6 +1296,7 @@ function createApp(options = {}) {
     const app = express();
     const attempts = new Map();
     const adminAttempts = new Map();
+    const adminOrigins = Array.isArray(options.adminOrigins) ? options.adminOrigins : ADMIN_ORIGINS;
     const adminRegistrationAttempts = new Map();
     const adminRegistrationGrants = new Map();
     const signupAttempts = new Map();
@@ -1316,7 +1325,20 @@ function createApp(options = {}) {
             let origin;
             try { origin = new URL(req.headers.origin).origin; } catch { return res.status(403).json({ error: 'Invalid request origin.' }); }
             const sameOrigin = origin === `${req.protocol}://${req.get('host')}`;
-            if (ALLOWED_ORIGINS.includes(origin)) {
+            const isAdminApi = req.path.startsWith('/api/admin/') || req.path.startsWith('/api/wallet/admin/');
+            const isAdminOrigin = adminOrigins.includes(origin);
+            const isAllowedOrigin = ALLOWED_ORIGINS.includes(origin);
+            if (isAdminApi) {
+                if (isAdminOrigin) {
+                    res.setHeader('Access-Control-Allow-Origin', origin);
+                    res.setHeader('Vary', 'Origin');
+                    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+                    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+                    res.setHeader('Access-Control-Max-Age', '600');
+                } else {
+                    return res.status(403).json({ error: 'Admin API requests must come from the dedicated admin console.' });
+                }
+            } else if (isAllowedOrigin || isAdminOrigin) {
                 res.setHeader('Access-Control-Allow-Origin', origin);
                 res.setHeader('Vary', 'Origin');
                 res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
@@ -1331,14 +1353,16 @@ function createApp(options = {}) {
     });
     app.use('/api', express.json({ limit: '8mb', strict: true, verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 
-    async function createSession(user, res, remember) {
+    async function createSession(user, res, remember, { setCookie = true } = {}) {
         const token = crypto.randomBytes(32).toString('hex');
         const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
         const expiresAt = Date.now() + SESSION_MS;
         await store.run('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
             [tokenHash, user.id, expiresAt]);
-        const maxAge = remember ? `; Max-Age=${Math.floor(SESSION_MS / 1000)}` : '';
-        res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${secureCookie}${maxAge}`);
+        if (setCookie) {
+            const maxAge = remember ? `; Max-Age=${Math.floor(SESSION_MS / 1000)}` : '';
+            res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${secureCookie}${maxAge}`);
+        }
         return token;
     }
 
@@ -1374,31 +1398,6 @@ function createApp(options = {}) {
         try {
             const admin = await store.get('SELECT user_id FROM wallet_admins WHERE user_id = ?', [req.user.id]);
             if (!admin) return res.status(403).json({ error: 'A wallet administrator account is required.' });
-            next();
-        } catch (error) {
-            next(error);
-        }
-    }
-
-    async function adminPageAuth(req, res, next) {
-        const header = req.headers.authorization || '';
-        const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-        const token = bearer || cookies(req.headers.cookie)[COOKIE];
-        if (!token || !/^[a-f0-9]{64}$/.test(token)) {
-            return res.redirect('/admin-signin.html');
-        }
-        try {
-            const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-            const session = await store.get(`
-                SELECT users.*, sessions.token_hash FROM sessions
-                JOIN users ON users.id = sessions.user_id
-                WHERE sessions.token_hash = ? AND sessions.expires_at > ?
-            `, [tokenHash, Date.now()]);
-            if (!session) return res.redirect('/admin-signin.html');
-            const admin = await store.get('SELECT user_id FROM wallet_admins WHERE user_id = ?', [session.id]);
-            if (!admin) return res.status(404).type('text/plain').send('Not found.');
-            req.user = session;
-            req.tokenHash = tokenHash;
             next();
         } catch (error) {
             next(error);
@@ -1931,7 +1930,7 @@ function createApp(options = {}) {
                 return res.status(401).json({ error: 'The details could not be verified for an enabled admin account.' });
             }
             adminAttempts.delete(req.ip);
-            const token = await createSession(user, res, true);
+            const token = await createSession(user, res, true, { setCookie: false });
             res.json({ user: { ...publicUser(user), role: 'admin' }, token });
         } catch (error) {
             next(error);
@@ -4201,22 +4200,6 @@ function createApp(options = {}) {
         res.setHeader('Cache-Control', 'no-store');
         res.sendFile('wallet.html', { root: ROOT, dotfiles: 'allow' });
     });
-    app.get('/admin.html', adminPageAuth, (req, res) => {
-        res.setHeader('Cache-Control', 'no-store, private');
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        res.sendFile('admin.html', { root: ROOT, dotfiles: 'allow' });
-    });
-    app.get('/admin-chat.html', adminPageAuth, (req, res) => {
-        res.setHeader('Cache-Control', 'no-store, private');
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        res.sendFile('chat.html', { root: ROOT, dotfiles: 'allow' });
-    });
-    app.get('/admin-profile.html', adminPageAuth, (req, res) => {
-        res.setHeader('Cache-Control', 'no-store, private');
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        res.sendFile('admin-profile.html', { root: ROOT, dotfiles: 'allow' });
-    });
-    app.get('/wallet-admin.html', adminPageAuth, (req, res) => res.redirect('/admin.html#wallet-approvals'));
     for (const page of PAGES) app.get(`/${page}`, (req, res) => res.sendFile(page, { root: ROOT, dotfiles: 'allow' }));
     for (const asset of STATIC_ASSETS) app.get(`/${asset}`, (req, res) => res.sendFile(asset, { root: ROOT, dotfiles: 'allow' }));
 

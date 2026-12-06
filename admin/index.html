@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <script src="api-base.js?v=2"></script>
+    <script src="config.js"></script>
+    <script src="admin-api.js"></script>
+    <script>if (!window.getAdminToken()) window.location.replace('signin.html');</script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="theme-init.js?v=4"></script>
@@ -150,15 +152,12 @@
         .manual-payout-dialog input { width:100%; min-height:44px; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--ink); font:inherit; text-transform:uppercase; }
         .manual-payout-dialog .dialog-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; }
     </style>
-    <script src="site-only.js?v=2" defer></script>
-    <script defer src="update-notification.js?v=5"></script>
     <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
     <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
-    <script src="brand.js?v=6" defer></script>
     <link rel="stylesheet" href="mobile-layout.css?v=2">
 </head>
 <body>
-    <header class="topbar"><div class="topbar-inner"><a class="brand" href="#dashboard">🌱 KITUI FARM · Admin</a><div class="more-menu" id="moreMenu"><button class="more-toggle" id="moreToggle" type="button" aria-label="Open admin menu" aria-haspopup="menu" aria-expanded="false" aria-controls="morePanel">⋮</button><nav class="more-panel" id="morePanel" aria-label="Admin features" role="menu" hidden><a href="admin-profile.html" role="menuitem">Admin profile</a><a href="#dashboard" role="menuitem">Dashboard overview</a><a href="#people" role="menuitem">People</a><a href="#admins" role="menuitem">Admins</a><a href="#listings" role="menuitem">Product listings</a><a href="#orders" role="menuitem">Orders</a><a href="#receipts" role="menuitem">Receipts</a><a href="#deliveries" role="menuitem">Deliveries</a><a href="chat.html?admin=1" role="menuitem">User messages</a><a href="#wallet-accounts" role="menuitem">Wallets created</a><a href="#wallet-transactions" role="menuitem">Wallet transactions</a><a href="#wallet-approvals" role="menuitem">Wallet operations <span class="count" id="menuPendingCount">—</span></a><a href="#website-shortcuts" role="menuitem">Monitoring links</a><div class="menu-divider" role="separator"></div><button class="menu-logout" id="logoutButton" type="button" role="menuitem">Log out</button></nav></div></div></header>
+    <header class="topbar"><div class="topbar-inner"><a class="brand" href="#dashboard">🌱 KITUI FARM · Admin</a><div class="more-menu" id="moreMenu"><button class="more-toggle" id="moreToggle" type="button" aria-label="Open admin menu" aria-haspopup="menu" aria-expanded="false" aria-controls="morePanel">⋮</button><nav class="more-panel" id="morePanel" aria-label="Admin features" role="menu" hidden><a href="profile.html" role="menuitem">Admin profile</a><a href="#dashboard" role="menuitem">Dashboard overview</a><a href="#people" role="menuitem">People</a><a href="#admins" role="menuitem">Admins</a><a href="#listings" role="menuitem">Product listings</a><a href="#orders" role="menuitem">Orders</a><a href="#receipts" role="menuitem">Receipts</a><a href="#deliveries" role="menuitem">Deliveries</a><a href="chat.html" role="menuitem">User messages</a><a href="#wallet-accounts" role="menuitem">Wallets created</a><a href="#wallet-transactions" role="menuitem">Wallet transactions</a><a href="#wallet-approvals" role="menuitem">Wallet operations <span class="count" id="menuPendingCount">—</span></a><a href="#website-shortcuts" role="menuitem">Monitoring links</a><div class="menu-divider" role="separator"></div><button class="menu-logout" id="logoutButton" type="button" role="menuitem">Log out</button></nav></div></div></header>
     <main class="admin-layout">
         <aside class="admin-sidebar" aria-label="Admin console sections">
             <p class="sidebar-label">Workspace</p>
@@ -172,9 +171,9 @@
             <a class="admin-nav-link" href="#wallet-accounts" data-admin-link="wallet-accounts"><span class="nav-icon" aria-hidden="true">◉</span>Wallets created</a>
             <a class="admin-nav-link" href="#wallet-transactions" data-admin-link="wallet-transactions"><span class="nav-icon" aria-hidden="true">↕</span>Wallet transactions</a>
             <a class="admin-nav-link" href="#wallet-approvals" data-admin-link="wallet-approvals"><span class="nav-icon" aria-hidden="true">◎</span>Wallet operations <span class="count" id="sidebarPendingCount">—</span></a>
-            <a class="admin-nav-link" href="chat.html?admin=1"><span class="nav-icon" aria-hidden="true">✉</span>User messages</a>
+            <a class="admin-nav-link" href="chat.html"><span class="nav-icon" aria-hidden="true">✉</span>User messages</a>
             <a class="admin-nav-link" href="#website-shortcuts" data-admin-link="website-shortcuts"><span class="nav-icon" aria-hidden="true">↗</span>Monitoring links</a>
-            <a class="admin-nav-link" href="admin-profile.html"><span class="nav-icon" aria-hidden="true">⚙</span>Admin profile</a>
+            <a class="admin-nav-link" href="profile.html"><span class="nav-icon" aria-hidden="true">⚙</span>Admin profile</a>
         </aside>
         <div class="admin-content">
         <section id="dashboard" class="welcome-panel" data-admin-view aria-labelledby="dashboardHeading">
@@ -191,8 +190,8 @@
             <a class="module-card" href="#wallet-accounts" data-admin-link="wallet-accounts"><span class="module-icon" aria-hidden="true">◉</span><span><strong>User wallets</strong><small>See each created wallet, its owner, status, and current balance.</small></span></a>
             <a class="module-card" href="#wallet-transactions" data-admin-link="wallet-transactions"><span class="module-icon" aria-hidden="true">↕</span><span><strong>Wallet transactions</strong><small>Review wallet payments, transfers, deposits, refunds, and withdrawals.</small></span></a>
             <a class="module-card" href="#wallet-approvals" data-admin-link="wallet-approvals"><span class="module-icon" aria-hidden="true">◎</span><span><strong>Wallet operations</strong><small>Verify top-ups and review withdrawal requests.</small></span></a>
-            <a class="module-card" href="chat.html?admin=1"><span class="module-icon" aria-hidden="true">✉</span><span><strong>User messages</strong><small>Review conversations and reply as KITUI FARM Support.</small></span></a>
-            <a class="module-card" href="admin-profile.html"><span class="module-icon" aria-hidden="true">⚙</span><span><strong>Admin profile</strong><small>View and update your administrator profile.</small></span></a>
+            <a class="module-card" href="chat.html"><span class="module-icon" aria-hidden="true">✉</span><span><strong>User messages</strong><small>Review conversations and reply as KITUI FARM Support.</small></span></a>
+            <a class="module-card" href="profile.html"><span class="module-icon" aria-hidden="true">⚙</span><span><strong>Admin profile</strong><small>View and update your administrator profile.</small></span></a>
             <a class="module-card" href="#website-shortcuts" data-admin-link="website-shortcuts"><span class="module-icon" aria-hidden="true">↗</span><span><strong>Monitoring links</strong><small>Review marketplace activity from admin monitoring sections.</small></span></a>
         </div>
         <div class="stats" aria-label="Website overview">
@@ -282,7 +281,7 @@
                 <a class="link-card" href="#people" data-admin-link="people"><strong>Farmers and customers</strong><span>Review account types, profile details, and account status.</span></a>
                 <a class="link-card" href="#listings" data-admin-link="listings"><strong>Farmer listings</strong><span>Monitor produce, seller, price, and stock from the admin console.</span></a>
                 <a class="link-card" href="#orders" data-admin-link="orders"><strong>Customer orders</strong><span>Monitor order and payment status from the admin console.</span></a>
-                <a class="link-card" href="chat.html?admin=1"><strong>User conversations</strong><span>Review threads and send a support reply when users need help.</span></a>
+                <a class="link-card" href="chat.html"><strong>User conversations</strong><span>Review threads and send a support reply when users need help.</span></a>
             </div>
             <p class="notice">Farmer and customer dashboards are for their account owners. Use the sections above to monitor activity without switching into another user's dashboard.</p>
         </section>
@@ -566,10 +565,8 @@
         document.getElementById('logoutButton').addEventListener('click', async () => {
             try { await apiRequest('/api/auth/logout', { method:'POST' }); }
             catch (error) { setStatus(error.message || 'Could not end your session.', true); return; }
-            localStorage.removeItem('kituiFarmSession');
-            sessionStorage.removeItem('kituiFarmSession');
-            localStorage.removeItem('kituiFarmToken');
-            window.location.replace('login.html');
+            window.clearAdminSession();
+            window.location.replace('signin.html');
         });
         document.getElementById('accountsBody').addEventListener('click', async event => {
             const button = event.target.closest('button[data-delete-account]');
@@ -646,7 +643,8 @@
             else if (error.status === 403) setStatus('This account does not have admin access. Sign in with the account authorized for wallet approvals.', true);
             else setStatus(error.message, true);
             if (error.status === 401 || error.status === 403) {
-                const link = document.createElement('a'); link.className = 'button primary'; link.href = 'admin-signin.html'; link.textContent = 'Admin sign in';
+                window.clearAdminSession();
+                const link = document.createElement('a'); link.className = 'button primary'; link.href = 'signin.html'; link.textContent = 'Admin sign in';
                 document.getElementById('requestList').replaceChildren(link);
             }
         });

@@ -197,7 +197,7 @@
     <dialog class="media-dialog" id="mediaDialog"><div class="dialog-head"><strong id="mediaTitle">Attachment</strong><button class="button" type="button" data-close-dialog="mediaDialog">Close</button></div><div class="dialog-body" id="mediaBody"></div></dialog>
     <dialog class="forward-dialog" id="forwardDialog"><div class="dialog-head"><strong>Forward message</strong><button class="button" type="button" data-close-dialog="forwardDialog">Close</button></div><div class="dialog-body"><label for="forwardTarget">Choose a conversation</label><select id="forwardTarget"></select><button class="button primary" id="forwardConfirm" type="button">Forward message</button></div></dialog>
     <script>
-        const adminMode = location.pathname.endsWith('/admin-chat.html') || location.search.includes('admin=1');
+        const adminMode = false;
         const token = sessionStorage.getItem('kituiFarmToken') || localStorage.getItem('kituiFarmToken') || '';
         let userSession = null;
         try {

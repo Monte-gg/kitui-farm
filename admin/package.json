@@ -1,0 +1,14 @@
+{
+  "name": "kitui-farm-admin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Admin Console app for Kitui Farm Enterprise",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

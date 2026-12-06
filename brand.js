@@ -166,10 +166,7 @@
     if (document.getElementById('kfGetAppCard')) return;
 
     const path = window.location.pathname.split('/').pop() || 'index.html';
-    if ([
-      'index.html', 'admin-chat.html', 'wallet-admin.html', 'receipt.html',
-      'admin-signin.html', 'admin-register.html', 'admin.html', 'admin-profile.html'
-    ].includes(path)) return;
+    if (['index.html', 'receipt.html'].includes(path)) return;
 
     const main = document.querySelector('main');
     if (!main) return;

@@ -993,3 +993,46 @@ test('uses verification link flow and completes signup when Gmail OAuth succeeds
         restoreEnv();
     }
 });
+
+test('does not serve admin pages from the main app and restricts admin APIs to admin origins', async () => {
+    for (const adminPage of ['/admin.html', '/admin-signin.html', '/admin-register.html', '/admin-profile.html', '/admin-chat.html', '/wallet-admin.html']) {
+        assert.equal((await fetch(`${baseUrl}${adminPage}`)).status, 404);
+    }
+
+    const adminUser = await signup('buyer', 99);
+    await db.run('INSERT INTO wallet_admins (user_id, created_at) VALUES (?, ?)', [adminUser.id, new Date().toISOString()]);
+
+    const blockedMainOrigin = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: baseUrl },
+        body: JSON.stringify({ name: adminUser.name, email: adminUser.email, password: 'StrongPass123' })
+    });
+    assert.equal(blockedMainOrigin.status, 403);
+
+    const blockedPublicOrigin = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: 'https://monte-gg.github.io' },
+        body: JSON.stringify({ name: adminUser.name, email: adminUser.email, password: 'StrongPass123' })
+    });
+    assert.equal(blockedPublicOrigin.status, 403);
+
+    const adminOrigin = 'http://127.0.0.1:3001';
+    const loginResponse = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: adminOrigin },
+        body: JSON.stringify({ name: adminUser.name, email: adminUser.email, password: 'StrongPass123' })
+    });
+    assert.equal(loginResponse.status, 200);
+    assert.equal(loginResponse.headers.get('access-control-allow-origin'), adminOrigin);
+    assert.equal(loginResponse.headers.get('set-cookie'), null);
+    const loginData = await loginResponse.json();
+    assert.equal(loginData.user.id, adminUser.id);
+    assert.equal(loginData.user.role, 'admin');
+    assert.match(loginData.token, /^[a-f0-9]{64}$/);
+
+    const overviewResponse = await fetch(`${baseUrl}/api/admin/overview`, {
+        headers: { origin: adminOrigin, authorization: `Bearer ${loginData.token}` }
+    });
+    assert.equal(overviewResponse.status, 200);
+    assert.equal(overviewResponse.headers.get('access-control-allow-origin'), adminOrigin);
+});

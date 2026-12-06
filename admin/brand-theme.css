@@ -1,0 +1,158 @@
+:root {
+  color-scheme: light;
+  --green: #08723d !important;
+  --green-dark: #17472c !important;
+  --dark: #17472c !important;
+  --deep: #17472c !important;
+  --green-light: #e5f0d8 !important;
+  --pale: #e5f0d8 !important;
+  --bg: #fbf8ed !important;
+  --surface: #fffdf7 !important;
+  --paper: #fffdf7 !important;
+  --ink: #342718 !important;
+  --line: #e5dcc6 !important;
+  --muted: #766b53 !important;
+  --accent-orange: #d77b20;
+  --cream: #fff2c7;
+  --brand-brown: #432a17;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --green: #63b67f !important;
+  --green-dark: #d5ead6 !important;
+  --dark: #d5ead6 !important;
+  --deep: #d5ead6 !important;
+  --green-light: #293d2e !important;
+  --pale: #293d2e !important;
+  --bg: #171e19 !important;
+  --surface: #202820 !important;
+  --paper: #202820 !important;
+  --ink: #f1eddf !important;
+  --line: #3d493c !important;
+  --muted: #b5b29f !important;
+  --accent-orange: #f0a34b;
+  --cream: #3d3423;
+  --brand-brown: #f2ddb3;
+}
+
+body { background-color: var(--bg) !important; color: var(--ink) !important; }
+h1, h2, h3 { color: var(--green-dark) !important; }
+.eyebrow, .section-kicker { color: var(--accent-orange) !important; }
+.topbar, header { background-color: var(--surface) !important; border-color: var(--line) !important; }
+.button.primary, .primary, .btn:not(.secondary):not(.danger), button[type="submit"]:not(.danger),
+.filter-button.active, .account-type input:checked + label {
+  background-color: var(--green) !important;
+  border-color: var(--green) !important;
+  color: #fff !important;
+}
+.button.primary:hover, .primary:hover, .btn:not(.secondary):not(.danger):hover, button[type="submit"]:not(.danger):hover {
+  background-color: var(--green-dark) !important;
+  border-color: var(--green-dark) !important;
+}
+.button:not(.secondary):not(.danger):hover, .btn:not(.secondary):not(.danger):hover, button[type="submit"]:not(.danger):hover {
+  background-color: var(--green-dark) !important;
+  border-color: var(--green-dark) !important;
+}
+.button.secondary:hover, .button:not(.primary):not(.danger):hover { border-color: var(--accent-orange) !important; }
+.product-category, .category { background-color: var(--cream) !important; color: var(--brand-brown) !important; }
+.product-image { background: linear-gradient(140deg, var(--cream), var(--green-light)) !important; }
+.cart-count { background-color: var(--accent-orange) !important; }
+.card, .panel, .metric, .search-box { background-color: var(--surface); }
+a:not(.button):not(.brand) { color: var(--green) ; }
+input:focus, select:focus, textarea:focus { border-color: var(--green) !important; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--green); }
+
+/* Keep common page surfaces in sync with the account theme, including pages
+   whose local styles use literal white backgrounds. */
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] main { background-color: var(--bg) !important; color: var(--ink) !important; }
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] header,
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .metric,
+:root[data-theme="dark"] .search-box,
+:root[data-theme="dark"] .contact,
+:root[data-theme="dark"] details,
+:root[data-theme="dark"] .chat-layout,
+:root[data-theme="dark"] .conversation-pane,
+:root[data-theme="dark"] .conversation-item,
+:root[data-theme="dark"] .thread-head,
+:root[data-theme="dark"] .profile-product,
+:root[data-theme="dark"] .menu-panel,
+:root[data-theme="dark"] .menu-panel button,
+:root[data-theme="dark"] .more-panel,
+:root[data-theme="dark"] .more-panel a,
+:root[data-theme="dark"] .more-panel button,
+:root[data-theme="dark"] .emoji-panel,
+:root[data-theme="dark"] .emoji-panel button,
+:root[data-theme="dark"] .profile-dialog-head,
+:root[data-theme="dark"] dialog,
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .field select,
+:root[data-theme="dark"] .field textarea,
+:root[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  background-color: var(--surface) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme="dark"] .hero,
+:root[data-theme="dark"] .balance-card,
+:root[data-theme="dark"] .closing,
+:root[data-theme="dark"] .messages,
+:root[data-theme="dark"] .message,
+:root[data-theme="dark"] .message-attachment,
+:root[data-theme="dark"] .preview-file {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme="dark"] .message.mine,
+:root[data-theme="dark"] .conversation-item:hover,
+:root[data-theme="dark"] .conversation-item.active,
+:root[data-theme="dark"] .pinned-banner,
+:root[data-theme="dark"] .pane-tab.active,
+:root[data-theme="dark"] .directory-filter.active,
+:root[data-theme="dark"] .step {
+  background: var(--green-light) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+:root[data-theme="dark"] .message.support { background: #292b3b !important; }
+:root[data-theme="dark"] .notice { background: #3a3020 !important; color: #f2ddb3 !important; border-color: #66512f !important; }
+:root[data-theme="dark"] .button.secondary,
+:root[data-theme="dark"] .icon-button,
+:root[data-theme="dark"] .pane-tab,
+:root[data-theme="dark"] .directory-filter { background-color: var(--surface) !important; color: var(--ink) !important; border-color: var(--line) !important; }
+:root[data-theme="dark"] .lead,
+:root[data-theme="dark"] .intro,
+:root[data-theme="dark"] .muted,
+:root[data-theme="dark"] .hint,
+:root[data-theme="dark"] .empty,
+:root[data-theme="dark"] .preview,
+:root[data-theme="dark"] small { color: var(--muted) !important; }
+
+.brand.kitui-brand {
+  display: inline-flex !important;
+  width: auto;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  color: transparent !important;
+  font-size: 0 !important;
+  text-decoration: none;
+}
+.kitui-brand-icon { display: block; width: 62px; height: 62px; object-fit: contain; }
+.brand-mark.kitui-brand-icon { width: 50px; height: 50px; border: 0; border-radius: 50%; background: transparent !important; font-size: 0; }
+.kitui-avatar-icon { width: 72%; height: 72%; object-fit: contain; }
+.kitui-login-emblem { display: block; width: clamp(120px, 30vw, 180px); height: auto; margin: 0 auto 24px; }
+
+@media (max-width: 560px) {
+  .kitui-brand-icon { width: 54px; height: 54px; }
+  .brand-mark.kitui-brand-icon { width: 44px; height: 44px; }
+}

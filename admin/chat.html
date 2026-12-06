@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <script src="config.js"></script>
+    <script src="admin-api.js"></script>
+    <script>if (!window.getAdminToken()) window.location.replace('signin.html');</script>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <script src="theme-init.js?v=4"></script>
+
+    <meta name="theme-color" content="#08723d">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Messages - KITUI FARM</title>
+    <style>
+        :root { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; --green:#08723d; --deep:#17472c; --ink:#342718; --muted:#687468; --line:#e5dcc6; --bg:#f4f7f2; --surface:#fff; --pale:#e5f0d8; }
+        * { box-sizing:border-box; }
+        body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); }
+        .topbar { position:sticky; z-index:3; top:0; border-bottom:1px solid var(--line); background:rgba(255,255,255,.96); backdrop-filter:blur(10px); }
+        .bar,main { width:min(1180px,calc(100% - 36px)); margin:auto; }
+        .bar { min-height:70px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
+        .brand { color:var(--deep); font-size:18px; font-weight:800; text-decoration:none; }
+        .button { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:8px 13px; border:1px solid var(--line); border-radius:9px; background:white; color:var(--ink); font:inherit; font-weight:650; text-decoration:none; cursor:pointer; }
+        .button.primary { border-color:var(--green); background:var(--green); color:white; }
+        main { padding:26px 0 50px; }
+        .heading { margin-bottom:17px; }
+        h1 { margin:0 0 5px; color:var(--deep); font-size:clamp(27px,4vw,34px); }
+        .intro { margin:0; color:var(--muted); }
+        .notice { margin:0 0 14px; padding:11px 13px; border:1px solid #f2ceca; border-radius:9px; background:#fff3f1; color:#a52b22; }
+        .chat-layout { display:grid; grid-template-columns:330px minmax(0,1fr); min-height:min(690px,calc(100vh - 190px)); overflow:hidden; border:1px solid var(--line); border-radius:15px; background:var(--surface); box-shadow:0 5px 24px rgba(34,54,29,.05); }
+        .conversation-pane { display:flex; min-height:0; flex-direction:column; border-right:1px solid var(--line); }
+        .pane-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:17px; border-bottom:1px solid var(--line); }
+        .pane-head-copy { min-width:0; }
+        .refresh-button { flex:0 0 auto; min-height:34px; padding:6px 9px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--deep); font:inherit; font-size:12px; font-weight:650; cursor:pointer; }
+        .notice { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+        .notice button { flex:0 0 auto; padding:6px 10px; border:1px solid currentColor; border-radius:7px; background:transparent; color:inherit; font:inherit; font-weight:650; cursor:pointer; }
+        body.admin-mode .conversation-menu, body.admin-mode .message-menu { display:none; }
+        .admin-help { margin:0 0 14px; padding:13px 16px; border:1px solid var(--line); border-radius:11px; background:var(--surface); color:var(--muted); font-size:13px; }
+        .admin-help strong { display:block; margin-bottom:4px; color:var(--deep); }
+        .pane-head h2 { margin:0; font-size:18px; }
+        .pane-head p { margin:4px 0 0; color:var(--muted); font-size:12px; }
+        .conversation-list { flex:1; overflow:auto; }
+        .pane-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:10px; border-bottom:1px solid var(--line); }
+        .pane-tab,.directory-filter { min-height:36px; border:1px solid var(--line); border-radius:8px; background:white; color:var(--ink); font:inherit; font-size:13px; font-weight:650; cursor:pointer; }
+        .pane-tab.active,.directory-filter.active { border-color:var(--green); background:var(--pale); color:var(--deep); }
+        .directory-filters { display:flex; gap:6px; padding:10px; }
+        .directory-filter { flex:1; }
+        #peopleView:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; }
+        .people-list { flex:1; overflow:auto; }
+        .person-item { display:flex; align-items:center; gap:10px; padding:12px; border-bottom:1px solid #edf0eb; }
+        .person-avatar,.profile-avatar { display:grid; place-items:center; flex:0 0 40px; width:40px; height:40px; overflow:hidden; border-radius:50%; background:var(--pale); color:var(--deep); font-weight:750; }
+        .person-avatar img,.profile-avatar img { width:100%; height:100%; object-fit:cover; }
+        .person-info { flex:1; min-width:0; }
+        .person-info strong,.person-info small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .person-info small { margin-top:3px; color:var(--muted); font-size:11px; }
+        .presence-line { display:flex; align-items:center; gap:6px; }
+        .presence-dot { display:inline-block; width:9px; height:9px; flex:0 0 9px; border-radius:50%; background:#8b938b; box-shadow:0 0 0 2px var(--surface); }
+        .presence-dot.online { background:#38a965; }
+        .presence-copy { color:var(--muted); font-size:11px; }
+        .person-actions { display:flex; flex-direction:column; gap:5px; }
+        .person-actions .button { min-height:30px; padding:5px 8px; font-size:11px; }
+        .person-actions .button:disabled { opacity:.6; cursor:wait; }
+        .person-empty { padding:16px 12px; color:var(--muted); font-size:13px; }
+        dialog.profile-dialog { width:min(550px,calc(100% - 28px)); max-height:min(82vh,760px); padding:0; overflow:auto; border:1px solid var(--line); border-radius:16px; background:white; color:var(--ink); box-shadow:0 18px 55px rgba(20,35,18,.25); }
+        dialog.profile-dialog::backdrop { background:rgba(20,30,20,.55); }
+        .profile-dialog-head { position:sticky; top:0; display:flex; justify-content:flex-end; padding:10px; background:white; }
+        .profile-content { padding:0 22px 22px; }
+        .profile-identity { display:flex; align-items:center; gap:14px; padding:7px 0 16px; }
+        .profile-avatar { width:72px; height:72px; flex-basis:72px; font-size:24px; }
+        .profile-identity h2 { margin:0; color:var(--deep); }
+        .profile-identity p,.profile-meta { margin:5px 0 0; color:var(--muted); }
+        .profile-products { display:grid; gap:8px; margin-top:12px; }
+        .profile-product { padding:11px; border:1px solid var(--line); border-radius:10px; }
+        .profile-product strong { display:block; color:var(--deep); }
+        .profile-product small { color:var(--muted); }
+        .profile-actions { display:flex; gap:8px; margin-top:16px; }
+        .profile-actions .button { flex:1; }
+        .conversation-item { display:block; width:100%; padding:14px 16px; border:0; border-bottom:1px solid #edf0eb; background:white; color:var(--ink); text-align:left; cursor:pointer; }
+        .conversation-item:hover,.conversation-item.active { background:#f0f6ed; }
+        .conversation-item strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .conversation-item small { display:block; margin-top:3px; color:var(--muted); }
+        .preview { display:block; margin-top:5px; overflow:hidden; color:#657164; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+        .conversation-row { position:relative; display:flex; align-items:stretch; border-bottom:1px solid #edf0eb; }
+        .conversation-row .conversation-item { min-width:0; border:0; padding-right:54px; }
+        .unread-badge { display:inline-grid; min-width:24px; min-height:24px; padding:2px 7px; place-items:center; margin-top:6px; border:1px solid #08723d; border-radius:20px; background:#08723d; color:#fff; font-size:12px; font-weight:850; font-variant-numeric:tabular-nums; line-height:1.2; }
+        :root[data-theme="dark"] .unread-badge { border-color:#70c98c; background:#70c98c; color:#14261a; }
+        .conversation-menu { position:absolute; top:8px; right:8px; z-index:2; }
+        .icon-button { display:inline-grid; width:36px; height:36px; place-items:center; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--deep); font:inherit; font-size:20px; cursor:pointer; }
+        .menu-panel { position:absolute; z-index:8; top:calc(100% + 5px); right:0; min-width:170px; padding:5px; border:1px solid var(--line); border-radius:10px; background:white; box-shadow:0 12px 28px #20331c22; }
+        .menu-panel button { display:block; width:100%; padding:9px 10px; border:0; border-radius:7px; background:white; color:var(--ink); text-align:left; font:inherit; font-size:13px; cursor:pointer; }
+        .menu-panel button:hover { background:var(--pale); }
+        summary.icon-button { list-style:none; }
+        summary.icon-button::-webkit-details-marker { display:none; }
+        .empty-list { padding:20px 16px; color:var(--muted); font-size:13px; }
+        .message-pane { display:flex; min-width:0; min-height:0; flex-direction:column; }
+        .thread-head { position:relative; display:flex; min-height:68px; align-items:center; justify-content:space-between; gap:12px; padding:13px 18px; border-bottom:1px solid var(--line); }
+        .thread-identity { min-width:0; }
+        .thread-head strong { display:block; color:var(--deep); }
+        .thread-head small { color:var(--muted); }
+        .pinned-banner { padding:8px 15px; border-bottom:1px solid #d5e6ce; background:#f1f8ed; color:var(--deep); font-size:12px; cursor:pointer; }
+        .messages { display:flex; flex:1; min-height:220px; flex-direction:column; gap:10px; overflow:auto; padding:18px; background:#fbfcfa; }
+        .message { max-width:min(78%,600px); align-self:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:13px 13px 13px 4px; background:white; overflow-wrap:anywhere; white-space:pre-wrap; }
+        .message.mine { align-self:flex-end; border-color:#cfe2c8; border-radius:13px 13px 4px 13px; background:#eaf4e6; }
+        .message.support { border-color:#d8def3; background:#f0f2fb; }
+        .message.pinned { box-shadow:0 0 0 2px #b4d7a8; }
+        .message-content { white-space:pre-wrap; }
+        .message-attachment { display:flex; align-items:center; gap:8px; max-width:100%; margin-top:7px; padding:8px; border:1px solid #dce8d7; border-radius:9px; background:#fff; color:var(--deep); text-align:left; cursor:pointer; }
+        .message-attachment img { width:48px; height:48px; object-fit:cover; border-radius:5px; }
+        .message-attachment span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .message strong { display:block; margin-bottom:3px; color:#52604f; font-size:11px; }
+        .message-meta { display:flex; align-items:center; justify-content:flex-end; gap:5px; margin-top:5px; }
+        .message time { color:#778174; font-size:10px; text-align:right; }
+        .read-ticks { color:#778174; font-size:12px; }
+        .read-ticks.read { color:#1685d4; }
+        .message-actions { position:relative; display:flex; justify-content:flex-end; margin-top:4px; }
+        .message-menu { position:relative; display:flex; justify-content:flex-end; margin-top:4px; }
+        .message-actions .icon-button { width:28px; height:26px; border:0; background:transparent; font-size:17px; }
+        .message-actions .menu-panel { top:auto; bottom:100%; }
+        .thread-empty { align-self:center; max-width:400px; margin:auto; color:var(--muted); text-align:center; }
+        .composer { display:flex; align-items:flex-end; gap:8px; padding:12px; border-top:1px solid var(--line); }
+        .composer textarea { flex:1; min-width:0; min-height:46px; max-height:130px; resize:vertical; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+        .composer textarea:focus { outline:2px solid #d8ebd1; border-color:var(--green); }
+        .composer .button { min-height:46px; }
+        .composer-tools { position:relative; display:flex; gap:6px; }
+        .composer-tools .icon-button { width:44px; height:46px; font-size:21px; }
+        .emoji-panel { position:absolute; bottom:calc(100% + 8px); left:0; z-index:6; display:grid; width:260px; grid-template-columns:repeat(7,1fr); gap:3px; padding:9px; border:1px solid var(--line); border-radius:12px; background:white; box-shadow:0 12px 28px #20331c22; }
+        .emoji-panel button { padding:6px 2px; border:0; border-radius:6px; background:white; font-size:21px; cursor:pointer; }
+        .emoji-panel button:hover { background:var(--pale); }
+        .attachment-preview { display:flex; gap:8px; overflow:auto; padding:8px 12px 0; }
+        .preview-file { position:relative; flex:0 0 90px; width:90px; height:72px; display:grid; place-items:center; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:#f8faf7; color:var(--deep); font-size:11px; text-align:center; }
+        .preview-file img,.preview-file video { width:100%; height:100%; object-fit:cover; }
+        .preview-file button { position:absolute; top:2px; right:2px; width:22px; height:22px; border:0; border-radius:50%; background:#fff; color:#a52b22; cursor:pointer; }
+        dialog.media-dialog,dialog.forward-dialog { width:min(650px,calc(100% - 24px)); max-height:85vh; padding:0; border:1px solid var(--line); border-radius:14px; background:#fff; color:var(--ink); }
+        dialog.media-dialog::backdrop,dialog.forward-dialog::backdrop { background:#1a281899; }
+        .dialog-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 15px; border-bottom:1px solid var(--line); }
+        .dialog-body { max-height:calc(85vh - 62px); overflow:auto; padding:15px; }
+        .dialog-body img,.dialog-body video { display:block; max-width:100%; max-height:68vh; margin:auto; }
+        .forward-dialog select { width:100%; margin:14px 0; padding:11px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+        .send-status { padding:0 14px 8px; color:var(--muted); font-size:12px; }
+        [hidden] { display:none !important; }
+        @media(max-width:760px) {
+            .bar,main { width:calc(100% - 24px); }
+            .chat-layout { grid-template-columns:minmax(0,1fr); min-height:calc(100vh - 170px); }
+            .conversation-pane { max-height:230px; border-right:0; border-bottom:1px solid var(--line); }
+            .conversation-list { max-height:155px; }
+            .people-list { max-height:240px; }
+            .message-pane { min-height:400px; }
+            .messages { min-height:240px; }
+        }
+        @media(max-width:460px) { .bar { min-height:62px; } .brand { font-size:15px; } .bar .button { min-height:36px; padding:6px 9px; font-size:12px; } .composer { align-items:stretch; flex-direction:column; } .composer .button { width:100%; } .message { max-width:92%; } }
+    </style>
+    <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
+    <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
+    <link rel="stylesheet" href="mobile-layout.css?v=2">
+</head>
+<body>
+    <header class="topbar"><div class="bar"><a class="brand" id="brandLink" href="index.html">🌱 KITUI FARM <span id="adminLabel">· Admin support</span></a><a class="button" id="backButton" href="index.html">← Back to dashboard</a></div></header>
+    <main>
+        <div class="heading"><h1 id="pageTitle">Messages</h1><p class="intro" id="pageIntro">Chat with farmers about products and orders.</p></div>
+        <aside class="admin-help" id="adminHelp" hidden><strong>How to resolve a messaging issue</strong>Refresh the inbox to reload conversations. Select the affected thread and use <b>Retry messages</b> if it fails to load. If the issue is resolved by clarification, reply as KITUI FARM Support. Admins can monitor and respond without deleting or changing the participants’ original messages.</aside>
+        <div class="notice" id="notice" role="alert" hidden></div>
+        <section class="chat-layout" aria-label="Messages">
+            <aside class="conversation-pane">
+                <div class="pane-head"><div class="pane-head-copy"><h2 id="listTitle">Your conversations</h2><p id="listSubtitle">Choose a chat to read and reply.</p></div><button class="refresh-button" id="refreshInboxButton" type="button" aria-label="Refresh conversations" hidden>Refresh</button></div>
+                <div class="pane-tabs" id="paneTabs" role="tablist" aria-label="Messages and people">
+                    <button class="pane-tab active" id="chatsTab" type="button" role="tab" aria-selected="true" aria-controls="conversationList">Chats</button>
+                    <button class="pane-tab" id="peopleTab" type="button" role="tab" aria-selected="false" aria-controls="peopleView">Farmers &amp; Customers</button>
+                </div>
+                <div class="conversation-list" id="conversationList" role="tabpanel" aria-labelledby="chatsTab" aria-live="polite"></div>
+                <div id="peopleView" hidden role="tabpanel" aria-labelledby="peopleTab">
+                    <div class="directory-filters" role="group" aria-label="Filter people by account type">
+                        <button class="directory-filter active" type="button" data-people-role="farmer">Farmers</button>
+                        <button class="directory-filter" type="button" data-people-role="buyer">Customers</button>
+                    </div>
+                    <div class="people-list" id="peopleList" aria-live="polite"><p class="person-empty">Loading people…</p></div>
+                </div>
+            </aside>
+            <section class="message-pane" aria-label="Chat thread">
+                <div class="thread-head"><div class="thread-identity"><strong id="threadTitle">Select a conversation</strong><small id="threadSubtitle">Your messages stay between the participants and authorized KITUI FARM administrators.</small></div><div class="thread-actions"><button class="refresh-button" id="refreshThreadButton" type="button" hidden>Retry messages</button><details class="conversation-menu" id="activeConversationMenu"><summary class="icon-button" aria-label="Conversation options">⋮</summary><div class="menu-panel"><button type="button" data-conversation-action="clear">Clear chat history</button><button type="button" data-conversation-action="delete">Delete conversation</button></div></details></div></div>
+                <div id="pinnedBanner" class="pinned-banner" hidden></div>
+                <div class="messages" id="messages" aria-live="polite"><p class="thread-empty">Choose a conversation to view its messages.</p></div>
+                <div id="attachmentPreview" class="attachment-preview" hidden></div>
+                <form class="composer" id="composer" hidden>
+                    <input id="attachmentInput" type="file" hidden multiple accept="image/*,video/mp4,video/webm,video/quicktime,.pdf,.doc,.docx,.xls,.xlsx,.txt">
+                    <div class="composer-tools"><button class="icon-button" id="attachButton" type="button" aria-label="Attach photos, videos, or files">＋</button><button class="icon-button" id="emojiButton" type="button" aria-label="Choose emoji">☺</button><div class="emoji-panel" id="emojiPanel" hidden aria-label="Emoji picker"></div></div>
+                    <textarea id="messageBody" maxlength="2000" rows="2" placeholder="Write a message…" aria-label="Write a message"></textarea><button class="button primary" id="sendButton" type="submit">Send</button>
+                </form>
+                <p class="send-status" id="sendStatus" role="status" aria-live="polite"></p>
+            </section>
+        </section>
+    </main>
+    <dialog class="profile-dialog" id="personProfileDialog" aria-labelledby="personProfileName">
+        <div class="profile-dialog-head"><button class="button" id="closeProfileButton" type="button">Close</button></div>
+        <div class="profile-content" id="personProfileContent"></div>
+    </dialog>
+    <dialog class="media-dialog" id="mediaDialog"><div class="dialog-head"><strong id="mediaTitle">Attachment</strong><button class="button" type="button" data-close-dialog="mediaDialog">Close</button></div><div class="dialog-body" id="mediaBody"></div></dialog>
+    <dialog class="forward-dialog" id="forwardDialog"><div class="dialog-head"><strong>Forward message</strong><button class="button" type="button" data-close-dialog="forwardDialog">Close</button></div><div class="dialog-body"><label for="forwardTarget">Choose a conversation</label><select id="forwardTarget"></select><button class="button primary" id="forwardConfirm" type="button">Forward message</button></div></dialog>
+    <script>
+        const adminMode = true;
+        const token = window.getAdminToken();
+        let userSession = null;
+        try {
+            userSession = JSON.parse(sessionStorage.getItem(window.KITUI_ADMIN_SESSION_KEY) || localStorage.getItem(window.KITUI_ADMIN_SESSION_KEY) || 'null');
+        } catch { userSession = null; }
+        const apiBase = adminMode ? '/api/admin/chat/conversations' : '/api/chat/conversations';
+        const listNode = document.getElementById('conversationList');
+        const messageNode = document.getElementById('messages');
+        const noticeNode = document.getElementById('notice');
+        let conversations = [];
+        let people = [];
+        let peopleRole = 'farmer';
+        let activeConversationId = '';
+        let loadingMessages = false;
+        let activeMessages = [];
+        let pendingAttachments = [];
+        let forwardingMessageId = '';
+        const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
+        const showNotice = (value, canRetry = false) => {
+            noticeNode.replaceChildren(document.createTextNode(value || ''));
+            if (canRetry) {
+                const retry = document.createElement('button');
+                retry.type = 'button'; retry.textContent = 'Retry'; retry.addEventListener('click', retryAdminLoad);
+                noticeNode.append(retry);
+            }
+            noticeNode.hidden = !value;
+        };
+        async function apiRequest(url, options = {}) {
+            const response = await fetch(url, { ...options, headers: { ...(options.body ? { 'Content-Type':'application/json' } : {}), ...(token ? { Authorization:`Bearer ${token}` } : {}), ...options.headers } });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) { const error = new Error(result.error || 'The request could not be completed.'); error.status = response.status; throw error; }
+            return result;
+        }
+        function dateLabel(value, withTime = false) {
+            const date = new Date(value);
+            return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-KE', withTime ? { dateStyle:'medium', timeStyle:'short' } : { dateStyle:'medium' });
+        }
+        function renderConversations() {
+            listNode.innerHTML = conversations.map(item => `<article class="conversation-row"><button class="conversation-item ${item.id === activeConversationId ? 'active' : ''}" type="button" data-conversation="${escapeHtml(item.id)}">
+                <strong><span class="presence-dot ${item.peerOnline ? 'online' : ''}" aria-label="${item.peerOnline ? 'Online' : 'Offline'}"></span> ${escapeHtml(item.peerName)}</strong><small>${escapeHtml(item.listingName)} · ${escapeHtml(dateLabel(item.updatedAt))}</small>
+                <span class="preview">${escapeHtml(item.lastMessage || 'No messages yet. Start the conversation.')}</span>${!adminMode && item.unreadCount ? `<span class="unread-badge" aria-label="${item.unreadCount} unread messages">${item.unreadCount > 99 ? '99+' : item.unreadCount}</span>` : ''}
+            </button>${adminMode ? '' : `<details class="conversation-menu"><summary class="icon-button" aria-label="Chat options">⋮</summary><div class="menu-panel"><button type="button" data-list-action="clear" data-id="${escapeHtml(item.id)}">Clear chat history</button><button type="button" data-list-action="delete" data-id="${escapeHtml(item.id)}">Delete conversation</button></div></details>`}</article>`).join('');
+            if (!conversations.length) listNode.innerHTML = adminMode ? '<p class="empty-list">No user conversations have been started yet.</p>' : '<p class="empty-list">No conversations yet. Start a chat from a product listing or an order.</p>';
+        }
+        function renderMessages(messages) {
+            activeMessages = messages;
+            if (!messages.length) {
+                messageNode.innerHTML = '<p class="thread-empty">No messages yet. Send a message to start this conversation.</p>';
+                document.getElementById('pinnedBanner').hidden = true;
+                return;
+            }
+            messageNode.innerHTML = messages.map(message => {
+                const mine = message.senderId === userSession?.userId;
+                const attachments = (message.attachments || []).map(file => `<button class="message-attachment" type="button" data-open-attachment="${escapeHtml(message.id)}" data-index="${file.index}"><span aria-hidden="true">${file.type.startsWith('image/') ? '🖼️' : file.type.startsWith('video/') ? '▶️' : '📎'}</span><span>${escapeHtml(file.name)}</span><small>${(file.size / 1024 / 1024).toFixed(2)} MB</small></button>`).join('');
+                const deleted = message.deleted ? '<em>This message was deleted.</em>' : escapeHtml(message.body);
+                const readTick = mine ? `<span class="read-ticks ${message.isRead ? 'read' : ''}" title="${message.isRead ? 'Read' : 'Sent'}">${message.isRead ? '✓✓' : '✓'}</span>` : '';
+                const menu = message.deleted || adminMode ? '' : `<details class="message-menu"><summary class="icon-button" aria-label="Message options">⋮</summary><div class="menu-panel"><button type="button" data-message-action="copy" data-id="${escapeHtml(message.id)}">Copy message text</button><button type="button" data-message-action="pin" data-id="${escapeHtml(message.id)}">${message.pinned ? 'Unpin message' : 'Pin message'}</button><button type="button" data-message-action="forward" data-id="${escapeHtml(message.id)}">Forward message</button><button type="button" data-message-action="info" data-id="${escapeHtml(message.id)}">Message info</button><button type="button" data-message-action="me" data-id="${escapeHtml(message.id)}">Delete for me</button>${mine ? `<button type="button" data-message-action="everyone" data-id="${escapeHtml(message.id)}">Delete for everyone</button>` : ''}</div></details>`;
+                return `<article class="message ${mine ? 'mine' : ''} ${message.senderRole === 'admin' ? 'support' : ''} ${message.pinned ? 'pinned' : ''}" id="message-${escapeHtml(message.id)}"><strong>${escapeHtml(message.senderName)}${message.senderRole === 'admin' ? ' · Support' : ''}${message.forwarded ? ' · Forwarded' : ''}</strong><div class="message-content">${deleted}</div>${attachments}<div class="message-meta"><time>${escapeHtml(dateLabel(message.createdAt, true))}</time>${readTick}</div>${menu}</article>`;
+            }).join('');
+            const pinned = messages.filter(message => message.pinned && !message.deleted);
+            const pinnedBanner = document.getElementById('pinnedBanner');
+            pinnedBanner.hidden = !pinned.length;
+            pinnedBanner.textContent = pinned.length ? `📌 ${pinned.length} pinned message${pinned.length === 1 ? '' : 's'} · ${pinned[0].body || (pinned[0].attachments?.length ? pinned[0].attachments[0].name : 'Attachment')}` : '';
+            pinnedBanner.onclick = () => document.getElementById(`message-${pinned[0]?.id}`)?.scrollIntoView({ behavior:'smooth', block:'center' });
+            messageNode.scrollTop = messageNode.scrollHeight;
+        }
+        async function loadMessages(throwOnError = false) {
+            if (!activeConversationId || loadingMessages) return;
+            loadingMessages = true;
+            try {
+                const result = await apiRequest(`/api/chat/conversations/${encodeURIComponent(activeConversationId)}/messages`);
+                renderMessages(result.messages || []);
+            } catch (error) {
+                showNotice(error.message || 'Could not load messages.', adminMode);
+                document.getElementById('refreshThreadButton').hidden = !adminMode;
+                if (throwOnError) throw error;
+            }
+            finally { loadingMessages = false; }
+        }
+        async function selectConversation(id) {
+            activeConversationId = id;
+            const item = conversations.find(conversation => conversation.id === id);
+            document.getElementById('threadTitle').textContent = item ? item.peerName : 'Conversation';
+            document.getElementById('threadSubtitle').textContent = item ? `About: ${item.listingName}` : '';
+            document.getElementById('activeConversationMenu').hidden = !item;
+            document.getElementById('refreshThreadButton').hidden = true;
+            document.getElementById('composer').hidden = false;
+            document.getElementById('messageBody').focus();
+            renderConversations();
+            await loadMessages();
+        }
+        async function loadConversations() {
+            const result = await apiRequest(apiBase);
+            conversations = result.conversations || [];
+            renderConversations();
+            if (activeConversationId && conversations.some(item => item.id === activeConversationId)) await loadMessages();
+        }
+        function initials(name) {
+            return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('').toUpperCase() || '?';
+        }
+        function avatarMarkup(person, className = 'person-avatar') {
+            const photo = /^data:image\/(?:jpeg|png|webp);base64,/i.test(person.profilePhoto || '') ? person.profilePhoto : '';
+            return `<span class="${className}">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : escapeHtml(initials(person.name))}</span>`;
+        }
+        function renderPeople() {
+            const visiblePeople = people.filter(person => person.role === peopleRole);
+            const list = document.getElementById('peopleList');
+            if (!visiblePeople.length) {
+                list.innerHTML = `<p class="person-empty">No ${peopleRole === 'farmer' ? 'farmers' : 'customers'} are available yet.</p>`;
+                return;
+            }
+            list.innerHTML = visiblePeople.map(person => `<article class="person-item">
+                ${avatarMarkup(person)}
+                <span class="person-info"><strong>${escapeHtml(person.name)}</strong><small>${peopleRole === 'farmer' ? 'Farmer' : 'Customer'} · ${escapeHtml(person.location || 'Location not added')}${person.role === 'farmer' ? ` · ${person.productCount} product${person.productCount === 1 ? '' : 's'}` : ''}</small><span class="presence-line"><span class="presence-dot ${person.online ? 'online' : ''}" aria-hidden="true"></span><span class="presence-copy">${person.online ? 'Online now' : 'Offline'}</span></span></span>
+                <span class="person-actions"><button class="button" type="button" data-view-person="${escapeHtml(person.id)}">View profile</button>${person.role !== userSession?.role ? `<button class="button primary" type="button" data-message-person="${escapeHtml(person.id)}">Message</button>` : ''}</span>
+            </article>`).join('');
+        }
+        async function loadPeople() {
+            const list = document.getElementById('peopleList');
+            list.innerHTML = '<p class="person-empty">Loading people…</p>';
+            const result = await apiRequest('/api/chat/people');
+            people = result.people || [];
+            renderPeople();
+            await refreshPresence();
+        }
+        async function refreshPresence() {
+            if (adminMode || !userSession || !['buyer', 'farmer'].includes(userSession.role)) return;
+            try {
+                const result = await apiRequest('/api/chat/presence');
+                const online = new Set(result.onlineIds || []);
+                people = people.map(person => ({ ...person, online: online.has(person.id) }));
+                renderPeople();
+            } catch { /* Presence is a helpful indicator; messaging remains usable if it fails. */ }
+        }
+        function activatePane(name) {
+            const showPeople = name === 'people';
+            document.getElementById('conversationList').hidden = showPeople;
+            document.getElementById('peopleView').hidden = !showPeople;
+            document.getElementById('chatsTab').classList.toggle('active', !showPeople);
+            document.getElementById('peopleTab').classList.toggle('active', showPeople);
+            document.getElementById('chatsTab').setAttribute('aria-selected', String(!showPeople));
+            document.getElementById('peopleTab').setAttribute('aria-selected', String(showPeople));
+            document.getElementById('listTitle').textContent = showPeople ? 'Farmers & customers' : (adminMode ? 'All conversations' : 'Your conversations');
+            document.getElementById('listSubtitle').textContent = showPeople ? 'Browse people on KITUI FARM and view their profiles.' : (adminMode ? 'Admin access to user chats.' : 'Choose a chat to read and reply.');
+        }
+        async function viewPersonProfile(personId) {
+            try {
+                const result = await apiRequest(`/api/chat/people/${encodeURIComponent(personId)}`);
+                const person = result.person;
+                const listings = person.listings || [];
+                const listingSection = person.role === 'farmer'
+                    ? `<h3>Available products</h3>${listings.length ? `<div class="profile-products">${listings.map(item => `<article class="profile-product"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.location)} · ${Number(item.quantity).toLocaleString('en-KE')} kg available · KES ${Number(item.price).toLocaleString('en-KE')} / kg</small></article>`).join('')}</div>` : '<p class="profile-meta">No available products listed right now.</p>'}`
+                    : '<p class="profile-meta">Customer account on KITUI FARM.</p>';
+                const canMessage = person.role !== userSession?.role;
+                document.getElementById('personProfileContent').innerHTML = `<div class="profile-identity">${avatarMarkup(person, 'profile-avatar')}<div><h2 id="personProfileName">${escapeHtml(person.name)}</h2><p>${person.role === 'farmer' ? 'Farmer' : 'Customer'} · ${escapeHtml(person.location || 'Location not added')}</p></div></div>
+                    ${listingSection}<div class="profile-actions">${canMessage ? `<button class="button primary" type="button" data-message-person="${escapeHtml(person.id)}">Message ${person.role === 'farmer' ? 'farmer' : 'customer'}</button>` : ''}<button class="button" type="button" id="profileDoneButton">Close profile</button></div>`;
+                document.getElementById('personProfileDialog').showModal();
+            } catch (error) { showNotice(error.message || 'Could not load this profile.'); }
+        }
+        async function messagePerson(personId, button) {
+            if (button) { button.disabled = true; button.textContent = 'Opening…'; }
+            try {
+                const result = await apiRequest('/api/chat/conversations', { method:'POST', body:JSON.stringify({ personId }) });
+                document.getElementById('personProfileDialog').close();
+                activatePane('chats');
+                await loadConversations();
+                if (result.conversation?.id) await selectConversation(result.conversation.id);
+            } catch (error) {
+                showNotice(error.message || 'Could not start this conversation.');
+                if (button) { button.disabled = false; button.textContent = 'Message'; }
+            }
+        }
+        async function startFromLink() {
+            const params = new URLSearchParams(location.search);
+            const listingId = params.get('listingId');
+            if (!listingId || adminMode) return;
+            const payload = { listingId };
+            if (params.has('buyerId')) { payload.buyerId = params.get('buyerId'); payload.orderId = params.get('orderId'); }
+            const result = await apiRequest('/api/chat/conversations', { method:'POST', body:JSON.stringify(payload) });
+            await loadConversations();
+            if (result.conversation?.id) await selectConversation(result.conversation.id);
+        }
+        function fileToDataUrl(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ''));
+                reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+                reader.readAsDataURL(file);
+            });
+        }
+        function renderAttachmentPreview() {
+            const preview = document.getElementById('attachmentPreview');
+            preview.hidden = !pendingAttachments.length;
+            preview.innerHTML = pendingAttachments.map((file, index) => {
+                const visual = file.type.startsWith('image/') ? `<img src="${file.dataUrl}" alt="">` : file.type.startsWith('video/') ? `<video src="${file.dataUrl}" muted></video>` : `<span>${escapeHtml(file.name)}</span>`;
+                return `<div class="preview-file">${visual}<button type="button" data-remove-file="${index}" aria-label="Remove ${escapeHtml(file.name)}">×</button></div>`;
+            }).join('');
+        }
+        const allowedUploadTypes = new Set(['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','video/quicktime','application/pdf','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain']);
+        document.getElementById('attachButton').addEventListener('click', () => document.getElementById('attachmentInput').click());
+        document.getElementById('attachmentInput').addEventListener('change', async event => {
+            const files = [...(event.target.files || [])];
+            event.target.value = '';
+            if (pendingAttachments.length + files.length > 5) { showNotice('Attach up to five files per message.'); return; }
+            try {
+                const added = [];
+                for (const file of files) {
+                    if (!allowedUploadTypes.has(file.type)) throw new Error(`${file.name}: choose an image, MP4/WebM video, PDF, Word, Excel, or text file.`);
+                    if (file.size > 5 * 1024 * 1024) throw new Error(`${file.name} is larger than the 5 MB total attachment limit.`);
+                    added.push({ name:file.name, type:file.type, size:file.size, dataUrl:await fileToDataUrl(file) });
+                }
+                if ([...pendingAttachments, ...added].reduce((sum, file) => sum + file.size, 0) > 5 * 1024 * 1024) throw new Error('Attachments must total 5 MB or less per message.');
+                pendingAttachments.push(...added);
+                showNotice(''); renderAttachmentPreview();
+            } catch (error) { showNotice(error.message); }
+        });
+        document.getElementById('attachmentPreview').addEventListener('click', event => {
+            const button = event.target.closest('[data-remove-file]');
+            if (!button) return;
+            pendingAttachments.splice(Number(button.dataset.removeFile), 1);
+            renderAttachmentPreview();
+        });
+        const emojis = ['😀','😃','😄','😁','😆','🥹','😂','🤣','😊','😍','🥰','😘','😎','🤔','👍','👎','👏','🙏','🤝','❤️','💚','🔥','✨','🎉','🌱','🌽','🥑','🍅','🥕','🧺','🐄','🐓','💰','✅','👋'];
+        const emojiPanel = document.getElementById('emojiPanel');
+        emojiPanel.innerHTML = emojis.map(emoji => `<button type="button" data-emoji="${emoji}" aria-label="${emoji}">${emoji}</button>`).join('');
+        document.getElementById('emojiButton').addEventListener('click', () => { emojiPanel.hidden = !emojiPanel.hidden; });
+        emojiPanel.addEventListener('click', event => {
+            const button = event.target.closest('[data-emoji]'); if (!button) return;
+            const textarea = document.getElementById('messageBody'); const start = textarea.selectionStart; const end = textarea.selectionEnd;
+            textarea.setRangeText(button.dataset.emoji, start, end, 'end'); textarea.focus(); emojiPanel.hidden = true;
+        });
+        document.addEventListener('click', event => {
+            if (!event.target.closest('.composer-tools')) emojiPanel.hidden = true;
+            if (!event.target.closest('details')) document.querySelectorAll('details[open]').forEach(details => details.open = false);
+        });
+        async function openAttachment(messageId, index) {
+            try {
+                const result = await apiRequest(`/api/chat/conversations/${encodeURIComponent(activeConversationId)}/messages/${encodeURIComponent(messageId)}/attachments/${index}`);
+                const file = result.attachment; const body = document.getElementById('mediaBody');
+                document.getElementById('mediaTitle').textContent = file.name;
+                if (file.type.startsWith('image/')) body.innerHTML = `<img src="${file.dataUrl}" alt="${escapeHtml(file.name)}">`;
+                else if (file.type.startsWith('video/')) body.innerHTML = `<video src="${file.dataUrl}" controls playsinline></video>`;
+                else body.innerHTML = `<p>${escapeHtml(file.name)}</p><a class="button primary" href="${file.dataUrl}" download="${escapeHtml(file.name)}">Download file</a>`;
+                document.getElementById('mediaDialog').showModal();
+            } catch (error) { showNotice(error.message || 'Could not open this attachment.'); }
+        }
+        async function conversationAction(conversationId, action) {
+            const verb = action === 'clear' ? 'Clear this chat history for your account?' : 'Remove this conversation from your chat list?';
+            if (!window.confirm(verb)) return;
+            try {
+                await apiRequest(`/api/chat/conversations/${encodeURIComponent(conversationId)}`, { method:'DELETE', body:JSON.stringify({ action }) });
+                if (conversationId === activeConversationId && action === 'delete') {
+                    activeConversationId = ''; document.getElementById('composer').hidden = true;
+                    document.getElementById('threadTitle').textContent = 'Select a conversation';
+                    document.getElementById('threadSubtitle').textContent = 'Your messages stay between the participants and authorized KITUI FARM administrators.';
+                    messageNode.innerHTML = '<p class="thread-empty">Choose a conversation to view its messages.</p>';
+                }
+                await loadConversations();
+            } catch (error) { showNotice(error.message || 'Could not update this conversation.'); }
+        }
+        async function handleMessageAction(button) {
+            const message = activeMessages.find(item => item.id === button.dataset.id); if (!message) return;
+            const action = button.dataset.messageAction;
+            const endpoint = `/api/chat/conversations/${encodeURIComponent(activeConversationId)}/messages/${encodeURIComponent(message.id)}`;
+            try {
+                if (action === 'copy') { await navigator.clipboard.writeText(message.body || ''); showNotice('Message text copied.'); return; }
+                if (action === 'info') { const sent = new Date(message.createdAt); window.alert(`Date sent: ${sent.toLocaleDateString('en-KE')}\nTime sent: ${sent.toLocaleTimeString('en-KE')}${message.isRead ? '\nRead receipt: Read' : ''}`); return; }
+                if (action === 'forward') {
+                    forwardingMessageId = message.id;
+                    const select = document.getElementById('forwardTarget');
+                    select.innerHTML = conversations.filter(item => item.id !== activeConversationId).map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.peerName)} · ${escapeHtml(item.listingName)}</option>`).join('');
+                    if (!select.options.length) { showNotice('Open or start another conversation before forwarding.'); return; }
+                    document.getElementById('forwardDialog').showModal(); return;
+                }
+                if (action === 'me' || action === 'everyone') {
+                    const scope = action === 'me' ? 'me' : 'everyone';
+                    if (!window.confirm(scope === 'me' ? 'Delete this message from your view?' : 'Delete this message for everyone in the chat?')) return;
+                    await apiRequest(`${endpoint}/delete`, { method:'PATCH', body:JSON.stringify({ scope }) });
+                } else if (action === 'pin') {
+                    await apiRequest(`${endpoint}/pin`, { method:'PATCH', body:JSON.stringify({ pinned:!message.pinned }) });
+                }
+                await Promise.all([loadMessages(), loadConversations()]);
+            } catch (error) { showNotice(error.message || 'Could not update this message.'); }
+        }
+        messageNode.addEventListener('click', async event => {
+            const attachment = event.target.closest('[data-open-attachment]');
+            if (attachment) { await openAttachment(attachment.dataset.openAttachment, attachment.dataset.index); return; }
+            const actionButton = event.target.closest('[data-message-action]');
+            if (actionButton) await handleMessageAction(actionButton);
+        });
+        listNode.addEventListener('click', async event => {
+            const conversationButton = event.target.closest('[data-conversation]');
+            if (conversationButton) { await selectConversation(conversationButton.dataset.conversation); return; }
+            const actionButton = event.target.closest('[data-list-action]');
+            if (actionButton) await conversationAction(actionButton.dataset.id, actionButton.dataset.listAction);
+        });
+        document.getElementById('activeConversationMenu').addEventListener('click', event => {
+            const button = event.target.closest('[data-conversation-action]');
+            if (button && activeConversationId) conversationAction(activeConversationId, button.dataset.conversationAction);
+        });
+        document.getElementById('forwardConfirm').addEventListener('click', async () => {
+            const targetId = document.getElementById('forwardTarget').value;
+            if (!forwardingMessageId || !targetId) return;
+            try {
+                await apiRequest(`/api/chat/messages/${encodeURIComponent(forwardingMessageId)}/forward`, { method:'POST', body:JSON.stringify({ conversationId:targetId }) });
+                document.getElementById('forwardDialog').close(); showNotice('Message forwarded.'); await loadConversations();
+            } catch (error) { showNotice(error.message || 'Could not forward this message.'); }
+        });
+        document.querySelectorAll('[data-close-dialog]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.closeDialog).close()));
+        document.getElementById('composer').addEventListener('submit', async event => {
+            event.preventDefault();
+            const textarea = document.getElementById('messageBody');
+            const button = document.getElementById('sendButton');
+            const body = textarea.value.trim();
+            if ((!body && !pendingAttachments.length) || !activeConversationId) return;
+            button.disabled = true;
+            document.getElementById('sendStatus').textContent = 'Sending…';
+            try {
+                await apiRequest(`/api/chat/conversations/${encodeURIComponent(activeConversationId)}/messages`, { method:'POST', body:JSON.stringify({ body, attachments:pendingAttachments }) });
+                textarea.value = '';
+                pendingAttachments = []; renderAttachmentPreview();
+                document.getElementById('sendStatus').textContent = '';
+                await Promise.all([loadConversations(), loadMessages()]);
+            } catch (error) { document.getElementById('sendStatus').textContent = error.message || 'Could not send your message.'; }
+            finally { button.disabled = false; textarea.focus(); }
+        });
+        document.getElementById('chatsTab').addEventListener('click', () => activatePane('chats'));
+        document.getElementById('peopleTab').addEventListener('click', async () => {
+            activatePane('people');
+            if (!people.length) {
+                try { await loadPeople(); }
+                catch (error) { document.getElementById('peopleList').innerHTML = `<p class="person-empty">${escapeHtml(error.message || 'Could not load people.')}</p>`; }
+            }
+        });
+        document.querySelector('.directory-filters').addEventListener('click', event => {
+            const button = event.target.closest('[data-people-role]');
+            if (!button) return;
+            peopleRole = button.dataset.peopleRole;
+            document.querySelectorAll('[data-people-role]').forEach(filter => filter.classList.toggle('active', filter === button));
+            renderPeople();
+        });
+        document.getElementById('peopleList').addEventListener('click', async event => {
+            const viewButton = event.target.closest('[data-view-person]');
+            if (viewButton) { await viewPersonProfile(viewButton.dataset.viewPerson); return; }
+            const messageButton = event.target.closest('[data-message-person]');
+            if (messageButton) await messagePerson(messageButton.dataset.messagePerson, messageButton);
+        });
+        document.getElementById('personProfileContent').addEventListener('click', async event => {
+            if (event.target.closest('#profileDoneButton')) { document.getElementById('personProfileDialog').close(); return; }
+            const button = event.target.closest('[data-message-person]');
+            if (button) await messagePerson(button.dataset.messagePerson, button);
+        });
+        document.getElementById('closeProfileButton').addEventListener('click', () => document.getElementById('personProfileDialog').close());
+        if (adminMode) {
+            document.getElementById('paneTabs').hidden = true;
+            document.getElementById('peopleView').hidden = true;
+            document.getElementById('adminLabel').hidden = false;
+            document.getElementById('backButton').href = 'index.html';
+            document.getElementById('pageTitle').textContent = 'User messages';
+            document.body.classList.add('admin-mode');
+            document.getElementById('pageIntro').textContent = 'Review user conversations, retry failed message loads, and reply as KITUI FARM Support.';
+            document.getElementById('adminHelp').hidden = false;
+            document.getElementById('listTitle').textContent = 'All conversations';
+            document.getElementById('listSubtitle').textContent = 'View conversations between buyers and farmers.';
+            document.getElementById('refreshInboxButton').hidden = false;
+        } else if (userSession?.role === 'farmer') {
+            document.getElementById('brandLink')?.setAttribute('href', 'farmer-dashboard.html');
+            document.getElementById('backButton').href = 'farmer-dashboard.html';
+            document.getElementById('pageIntro').textContent = 'Chat with customers about their orders and your products.';
+        }
+        (async () => {
+            try { await loadConversations(); await startFromLink(); }
+            catch (error) { showNotice(error.message || 'Sign in to use KITUI FARM chat.', adminMode); }
+        })();
+        async function retryAdminLoad() {
+            showNotice('Refreshing conversations…');
+            try {
+                await loadConversations();
+                if (activeConversationId) await loadMessages(true);
+                document.getElementById('refreshThreadButton').hidden = true;
+                showNotice('');
+            } catch (error) { showNotice(error.message || 'Could not refresh messages.', true); }
+        }
+        document.getElementById('refreshInboxButton').addEventListener('click', retryAdminLoad);
+        document.getElementById('refreshThreadButton').addEventListener('click', retryAdminLoad);
+        window.setInterval(() => { loadConversations().catch(() => {}); }, 10000);
+        window.setInterval(refreshPresence, 20000);
+    </script>
+</body>
+</html>

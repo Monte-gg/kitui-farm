@@ -139,7 +139,6 @@
         <div class="signup-cta"><p>Don't have an account? <a href="signup.html">Sign up</a></p></div>
         <div class="signup-cta"><a href="about-us.html">About KITUI FARM</a></div>
         <div class="signup-cta"><a href="customer-service.html">Customer service · 0114 583 373</a></div>
-        <div class="signup-cta"><a href="admin-signin.html">Admin access</a></div>
 
 
     </main>
@@ -167,12 +166,10 @@
                     const savedToken = sessionStorage.getItem('kituiFarmToken') || localStorage.getItem('kituiFarmToken');
                     if (savedSessionRaw && savedToken) {
                         const savedSession = JSON.parse(savedSessionRaw);
-                        if (savedSession && savedSession.userId && savedSession.role) {
+                        if (savedSession && savedSession.userId && ['buyer', 'farmer'].includes(savedSession.role)) {
                             sessionStorage.setItem('kituiFarmSession', savedSessionRaw);
                             sessionStorage.setItem('kituiFarmToken', savedToken);
-                            const autoDest = savedSession.role === 'admin'
-                                ? 'admin.html'
-                                : (savedSession.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html');
+                            const autoDest = savedSession.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html';
                             window.location.replace(autoDest);
                         }
                     }
@@ -289,7 +286,7 @@
                             && (!targetAccountId || targetAccountId === user.id)) safeProfileTarget = target.href;
                     } catch (error) { /* use the role dashboard for an invalid return URL */ }
                 }
-                window.location.href = safeProfileTarget || (nextPage === 'admin.html' ? 'admin.html' : (user.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html'));
+                window.location.href = safeProfileTarget || (user.role === 'farmer' ? 'farmer-dashboard.html' : 'buyer-dashboard.html');
             } catch (error) {
                 formStatus.textContent = error.message || 'Sign-in failed. Please try again.';
             }

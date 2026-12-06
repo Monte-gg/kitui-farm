@@ -40,6 +40,10 @@ services:
         sync: false
       - key: PUBLIC_APP_URL
         value: https://monte-gg.github.io/kitui-farm
+      - key: ADMIN_APP_URL
+        value: https://kitui-farm-admin.onrender.com
+      - key: ADMIN_ORIGINS
+        value: https://kitui-farm-admin.onrender.com
       # Paystack webhook signing secret from Developers > API configuration.
       - key: PAYSTACK_SECRET_KEY
         sync: false
@@ -84,3 +88,25 @@ services:
       # true: pay withdrawals automatically. false: an administrator starts each payout.
       - key: DARAJA_AUTO_PAYOUT
         value: "false"
+
+  - type: web
+    name: kitui-farm-admin
+    runtime: node
+    plan: free
+    rootDir: admin
+    buildFilter:
+      paths:
+        - admin/**
+        - render.yaml
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: API_ORIGIN
+        value: https://kitui-farm.onrender.com
+      - key: MAIN_APP_URL
+        value: https://kitui-farm.onrender.com

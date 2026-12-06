@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head>
-    <script src="api-base.js?v=2"></script>
+    <script src="config.js"></script>
+    <script src="admin-api.js"></script>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script src="theme-init.js?v=4"></script>
@@ -38,16 +39,13 @@
         .back:hover { text-decoration:underline; }
         .back + .back { margin-top:12px; }
     </style>
-    <script src="site-only.js?v=2" defer></script>
-    <script defer src="update-notification.js?v=5"></script>
     <link rel="icon" type="image/png" href="assets/kitui-farm-emblem.png">
     <link rel="stylesheet" href="brand-theme.css?v=4" data-brand-theme>
-    <script src="brand.js?v=6" defer></script>
     <link rel="stylesheet" href="mobile-layout.css?v=2">
 </head>
 <body>
     <main class="card">
-        <a class="brand" href="login.html">🌱 KITUI FARM</a>
+        <span class="brand">🌱 KITUI FARM · Admin Console</span>
         <p class="eyebrow">Restricted access</p>
         <h1>Admin sign-in</h1>
         <p class="intro">Sign in with the name, Gmail, and password you used to create your admin account.</p>
@@ -58,8 +56,7 @@
             <button class="button" id="adminLoginButton" type="submit">Continue to admin console</button>
             <p class="status" id="adminLoginStatus" role="status" aria-live="polite"></p>
         </form>
-        <a class="back" href="login.html">← Back to user sign-in</a>
-        <a class="back" href="admin-register.html">Create or enable an admin account</a>
+        <a class="back" href="register.html">Create or enable an admin account</a>
     </main>
     <script>
         const form = document.getElementById('adminLoginForm');
@@ -96,22 +93,8 @@
                 }
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.error || 'Admin details could not be verified.');
-                sessionStorage.setItem('kituiFarmToken', result.token);
-                localStorage.setItem('kituiFarmToken', result.token);
-                const users = JSON.parse(localStorage.getItem('kituiFarmUsers') || '[]');
-                if (!Array.isArray(users)) throw new Error('Saved account data is invalid.');
-                localStorage.setItem('kituiFarmUsers', JSON.stringify([...users.filter(account => account.id !== result.user.id), result.user]));
-                const session = JSON.stringify({
-                    userId: result.user.id,
-                    name: result.user.name,
-                    email: result.user.email,
-                    phone: result.user.phone,
-                    role: result.user.role,
-                    location: result.user.location || ''
-                });
-                sessionStorage.setItem('kituiFarmSession', session);
-                localStorage.setItem('kituiFarmSession', session);
-                window.location.assign('admin.html');
+                window.setAdminSession(result.token, result.user);
+                window.location.assign('index.html');
             } catch (error) {
                 status.textContent = error.message || 'Could not sign in. Please try again.';
                 status.classList.add('error');
