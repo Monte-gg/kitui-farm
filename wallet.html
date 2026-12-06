@@ -55,6 +55,17 @@
                 <form id="transferForm"><div class="field"><label for="transferAmount">Amount (KES)</label><input id="transferAmount" type="number" min="0.01" max="1000000" step="0.01" required></div><button class="button primary" type="submit">Transfer funds</button><p class="message" id="transferMessage" role="status" aria-live="polite"></p></form>
             </section>
 
+            <section class="card"><h2>Transaction charges &amp; limits</h2>
+                <p class="hint">All KITUI FARM fees are shown upfront with no hidden deductions.</p>
+                <div class="stack" style="margin-top:8px">
+                    <div class="entry"><span><strong>M-Pesa checkout service fee (Buyers)</strong><small>Covers M-Pesa collection &amp; escrow protection</small></span><span class="amount">KES 5 – 35</span></div>
+                    <div class="entry"><span><strong>Farmer sale success fee</strong><small>Charged only after delivery is confirmed</small></span><span class="amount" id="feeRateLabel">3% of subtotal</span></div>
+                    <div class="entry"><span><strong>M-Pesa withdrawals</strong><small>Minimum withdrawal KES 200 · Max KES 250,000</small></span><span class="amount credit">Free (KES 0)</span></div>
+                    <div class="entry"><span><strong>Wallet-to-wallet transfers</strong><small>Instant transfer between KITUI FARM wallets</small></span><span class="amount credit">Free (KES 0)</span></div>
+                    <div class="entry"><span><strong>M-Pesa wallet deposits</strong><small>Standard Safaricom M-Pesa tariffs may apply</small></span><span class="amount credit">Free (KES 0)</span></div>
+                </div>
+            </section>
+
             <section class="card"><h2>How deposits and withdrawals work</h2>
                 <ol class="steps">
                     <li><strong>Deposit:</strong> enter the amount and your M-Pesa number, then approve the STK Push prompt with your PIN. The wallet is credited only after Safaricom confirms the payment.</li>
@@ -205,6 +216,9 @@
                 darajaEnvironment = darajaRes && darajaRes.environment === 'production' ? 'production' : 'sandbox';
                 prowlpayB2cEnabled = Boolean(prowlpayRes && prowlpayRes.b2cEnabled);
                 prowlpayEnvironment = prowlpayRes && prowlpayRes.environment === 'sandbox' ? 'sandbox' : 'production';
+                if (prowlpayRes && Number.isFinite(Number(prowlpayRes.platformFeePercent)) && $('feeRateLabel')) {
+                    $('feeRateLabel').textContent = `${Number(prowlpayRes.platformFeePercent)}% of subtotal`;
+                }
                 if (currentUser.phone) { $('depositPhone').value = currentUser.phone; $('withdrawPhone').value = currentUser.phone; }
                 renderChannelState();
                 renderWallet(walletData);
