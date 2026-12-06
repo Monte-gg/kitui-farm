@@ -2248,8 +2248,11 @@ function createApp(options = {}) {
     });
 
     app.get('/api/wallet/mpesa/config', auth, (req, res) => {
-        // Never return credentials. This only tells the signed-in user whether
-        // Daraja STK Push deposits are ready to use.
+        // Never return credentials. Prefer ProwlPay when configured; fall back to Daraja.
+        const pwp = prowlpayConfig();
+        if (pwp.stkEnabled) {
+            return res.json({ stkEnabled: true, provider: 'prowlpay', environment: pwp.environment });
+        }
         try {
             const config = mpesaConfig();
             res.json({ stkEnabled: true, provider: 'daraja', environment: config.mode === 'live' ? 'production' : 'sandbox' });
@@ -2747,6 +2750,59 @@ function createApp(options = {}) {
         if (!cents || cents % 100 !== 0 || cents < 100 || cents > 15000000) return res.status(400).json({ error: 'Enter a whole KES M-Pesa deposit between KES 1 and KES 150,000.' });
         if (!phone) return res.status(400).json({ error: 'Enter a valid Kenyan phone number to receive the M-Pesa prompt.' });
         if (!/^[A-Za-z0-9-]{16,80}$/.test(idempotencyKey)) return res.status(400).json({ error: 'Refresh the page and try the M-Pesa deposit again.' });
+        if (prowlpayConfig().stkEnabled) {
+            try {
+                const prior = await store.get('SELECT * FROM wallet_operations WHERE idempotency_key = ? AND user_id = ?', [idempotencyKey, req.user.id]);
+                if (prior) {
+                    if (prior.kind !== 'deposit' || !['mpesa_stk', 'prowlpay_stk'].includes(prior.channel) || Number(prior.amount_cents) !== cents) {
+                        return res.status(409).json({ error: 'This M-Pesa request key was already used. Refresh and try again.' });
+                    }
+                    const priorDetails = JSON.parse(prior.details_json || '{}');
+                    if (prior.status === 'failed') return res.status(409).json({ error: priorDetails.mpesaResultDescription || 'The previous M-Pesa request did not complete. You can start a new deposit.' });
+                    return res.json({ operation: { id: prior.id, status: prior.status, amount: cents / 100, phone: priorDetails.payerPhone, message: prior.status === 'completed' ? 'Payment received and wallet credited.' : 'M-Pesa request already started. Check your phone and wait for confirmation.' } });
+                }
+                await getActiveWallet(req.user.id);
+                const pending = await store.get("SELECT COUNT(*) AS total FROM wallet_operations WHERE user_id = ? AND kind = 'deposit' AND status IN ('pending', 'processing')", [req.user.id]);
+                if (Number(pending.total) >= 3) return res.status(429).json({ error: 'You have M-Pesa deposits waiting for confirmation. Finish or wait for those before starting another.' });
+                const id = crypto.randomUUID();
+                const now = new Date().toISOString();
+                const details = { payerPhone: phone, paymentProvider: 'ProwlPay', prowlpayEnvironment: prowlpayConfig().environment };
+                await store.run(`INSERT INTO wallet_operations
+                    (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, status, idempotency_key, created_at, updated_at)
+                    VALUES (?, ?, 'deposit', ?, 0, 'KES', 'prowlpay_stk', ?, 'processing', ?, ?, ?)`,
+                [id, req.user.id, cents, JSON.stringify(details), idempotencyKey, now, now]);
+
+                let stkResult;
+                try {
+                    stkResult = await callProwlpay('/stk-push', {
+                        phone: phone.slice(1),
+                        amount: Math.round(cents / 100),
+                        reference: `wallet:${id}`,
+                        description: 'KITUI FARM Wallet Deposit'
+                    });
+                } catch (stkError) {
+                    const failedAt = new Date().toISOString();
+                    await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ?",
+                        [JSON.stringify({ ...details, mpesaInitiationError: stkError.message, mpesaResultDescription: stkError.message }), failedAt, id]);
+                    return res.status(stkError.status || 502).json({ error: stkError.message });
+                }
+                const providerRef = text(
+                    stkResult.transaction_id || stkResult.transactionId || stkResult.CheckoutRequestID || stkResult.id || stkResult.data?.transaction_id || stkResult.data?.id,
+                    120
+                ) || `wallet:${id}`;
+                await store.run('UPDATE wallet_operations SET payment_reference = ?, updated_at = ? WHERE id = ?',
+                    [providerRef, new Date().toISOString(), id]);
+                return res.status(201).json({
+                    operation: {
+                        id, status: 'processing', amount: cents / 100, phone,
+                        message: 'Enter your M-Pesa PIN on the phone to approve the deposit.'
+                    }
+                });
+            } catch (error) {
+                if (error.status) return res.status(error.status).json({ error: error.message });
+                return next(error);
+            }
+        }
         let config;
         try { config = mpesaConfig(); } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
         try {
@@ -2854,9 +2910,9 @@ function createApp(options = {}) {
 
     app.get('/api/wallet/mpesa/deposits/:id', auth, async (req, res, next) => {
         try {
-            let operation = await store.get("SELECT id, amount_cents, status, details_json, created_at, updated_at FROM wallet_operations WHERE id = ? AND user_id = ? AND kind = 'deposit' AND channel = 'mpesa_stk'", [text(req.params.id, 80), req.user.id]);
+            let operation = await store.get("SELECT id, amount_cents, channel, status, details_json, created_at, updated_at FROM wallet_operations WHERE id = ? AND user_id = ? AND kind = 'deposit' AND channel IN ('mpesa_stk', 'prowlpay_stk')", [text(req.params.id, 80), req.user.id]);
             if (!operation) return res.status(404).json({ error: 'M-Pesa deposit request not found.' });
-            if (operation.status === 'processing') operation = await reconcileMpesaDeposit(operation) || operation;
+            if (operation.status === 'processing' && operation.channel === 'mpesa_stk') operation = await reconcileMpesaDeposit(operation) || operation;
             const details = JSON.parse(operation.details_json || '{}');
             res.json({ operation: {
                 id: operation.id, amount: Number(operation.amount_cents) / 100, status: operation.status,
@@ -4466,6 +4522,54 @@ function createApp(options = {}) {
                 return res.status(400).json({ error: 'Webhook payload missing transaction reference.' });
             }
 
+            const isSuccess = ['payment.success', 'stk.success', 'completed', 'paid', 'success', 'succeeded'].includes(eventName)
+                || ['completed', 'paid', 'success'].includes(String(payload.status || '').trim().toLowerCase());
+            const isFailure = ['payment.failed', 'payment.cancelled', 'stk.failed', 'failed', 'cancelled', 'expired'].includes(eventName)
+                || ['failed', 'cancelled', 'expired'].includes(String(payload.status || '').trim().toLowerCase());
+
+            // Check if this webhook is for a ProwlPay wallet deposit (reference = "wallet:<operationId>")
+            const walletOpId = reference.startsWith('wallet:') ? reference.slice(7) : '';
+            const walletOp = walletOpId
+                ? await store.get("SELECT * FROM wallet_operations WHERE id = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'", [walletOpId])
+                : (providerRef ? await store.get("SELECT * FROM wallet_operations WHERE payment_reference = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'", [providerRef]) : null);
+            if (walletOp) {
+                if (['completed', 'failed', 'rejected'].includes(walletOp.status)) {
+                    return res.status(200).json({ received: true, duplicate: true, status: walletOp.status });
+                }
+                if (!isSuccess && !isFailure) return res.status(200).json({ received: true, ignored: true });
+                const now = new Date().toISOString();
+                const details = JSON.parse(walletOp.details_json || '{}');
+                await store.transaction(async () => {
+                    if (isSuccess) {
+                        const locked = await store.run(`
+                            UPDATE wallet_operations SET status = 'completed', payment_reference = ?, details_json = ?, updated_at = ?
+                            WHERE id = ? AND status IN ('pending', 'processing')
+                        `, [mpesaReceipt || providerRef || walletOp.id, JSON.stringify({ ...details, mpesaReceiptNumber: mpesaReceipt || providerRef }), now, walletOp.id]);
+                        if (!locked.changes) return;
+                        await store.run(`
+                            UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
+                            WHERE user_id = ? AND status = 'active'
+                        `, [Number(walletOp.amount_cents), now, walletOp.user_id]);
+                        await store.run(`
+                            INSERT INTO wallet_transactions
+                                (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel, operation_id)
+                            VALUES (?, ?, 'credit', 'deposit', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_stk', ?)
+                        `, [
+                            crypto.randomUUID(), walletOp.user_id, Number(walletOp.amount_cents),
+                            `prowlpay:deposit:${walletOp.id}`, mpesaReceipt || providerRef || walletOp.id,
+                            `M-Pesa wallet deposit${mpesaReceipt ? ` (${mpesaReceipt})` : ''}`,
+                            walletOp.user_id, now, walletOp.id
+                        ]);
+                    } else {
+                        await store.run(`
+                            UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ?
+                            WHERE id = ? AND status IN ('pending', 'processing')
+                        `, [JSON.stringify({ ...details, mpesaResultDescription: text(payload.reason || payload.message, 200) || 'M-Pesa payment failed or cancelled.' }), now, walletOp.id]);
+                    }
+                });
+                return res.status(200).json({ received: true, status: isSuccess ? 'completed' : 'failed' });
+            }
+
             const checkout = reference
                 ? await store.get('SELECT * FROM checkout_requests WHERE checkout_key = ? OR provider_reference = ?', [reference, providerRef || reference])
                 : await store.get('SELECT * FROM checkout_requests WHERE provider_reference = ?', [providerRef]);
@@ -4475,13 +4579,6 @@ function createApp(options = {}) {
             if (['paid', 'failed'].includes(checkout.payment_status)) {
                 return res.status(200).json({ received: true, duplicate: true, status: checkout.payment_status });
             }
-
-            const isSuccess = ['payment.success', 'stk.success', 'completed', 'paid', 'success', 'succeeded'].includes(eventName)
-                || String(payload.status || '').trim().toLowerCase() === 'completed'
-                || String(payload.status || '').trim().toLowerCase() === 'paid'
-                || String(payload.status || '').trim().toLowerCase() === 'success';
-            const isFailure = ['payment.failed', 'payment.cancelled', 'stk.failed', 'failed', 'cancelled', 'expired'].includes(eventName)
-                || ['failed', 'cancelled', 'expired'].includes(String(payload.status || '').trim().toLowerCase());
 
             if (!isSuccess && !isFailure) {
                 return res.status(200).json({ received: true, ignored: true });

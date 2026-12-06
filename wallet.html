@@ -152,9 +152,11 @@
                 const sandbox = details.darajaSandbox === true || details.darajaEnvironment === 'sandbox' || (!details.darajaEnvironment && darajaEnvironment === 'sandbox');
                 const channel = item.channel === 'prowlpay_b2c'
                     ? 'ProwlPay M-Pesa payout'
-                    : item.type === 'withdrawal'
-                        ? (sandbox ? 'Daraja M-Pesa sandbox' : 'Daraja M-Pesa payout')
-                        : item.channel === 'mpesa_stk' ? 'M-Pesa STK Push' : item.channel === 'paystack_mpesa' ? 'M-Pesa deposit' : item.channel === 'paystack_pesalink' ? 'Bank transfer deposit' : 'Wallet operation';
+                    : item.channel === 'prowlpay_stk'
+                        ? 'ProwlPay M-Pesa deposit'
+                        : item.type === 'withdrawal'
+                            ? (sandbox ? 'Daraja M-Pesa sandbox' : 'Daraja M-Pesa payout')
+                            : item.channel === 'mpesa_stk' ? 'M-Pesa STK Push' : item.channel === 'paystack_mpesa' ? 'M-Pesa deposit' : item.channel === 'paystack_pesalink' ? 'Bank transfer deposit' : 'Wallet operation';
                 let state = item.status;
                 if (sandbox && item.status === 'completed') state = 'Sandbox simulated · funds returned';
                 else if (item.type === 'withdrawal' && ['pending', 'processing'].includes(item.status)) state = details.darajaPayoutStatus ? `Daraja ${sandbox ? 'sandbox' : 'production'}: ${details.darajaPayoutStatus}` : 'Waiting for administrator';
