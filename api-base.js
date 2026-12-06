@@ -15,7 +15,7 @@
   var APP_GET_TTL = {
     '/api/auth/me': 180000,
     '/api/wallet/mpesa/config': 600000,
-    '/api/wallet/daraja/config': 600000
+    '/api/prowlpay/config': 600000
   };
 
   window.KITUI_API_BASE = base;

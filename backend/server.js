@@ -77,243 +77,6 @@ function prowlpayPhoneDigits(value) {
     return phone ? phone.slice(1) : '';
 }
 
-function mpesaConfig() {
-    const mode = String(process.env.MPESA_ENV || 'sandbox').trim().toLowerCase();
-    if (!['sandbox', 'live'].includes(mode)) throw new Error('MPESA_ENV must be sandbox or live.');
-    const consumerKey = String(process.env.MPESA_CONSUMER_KEY || '').trim();
-    const consumerSecret = String(process.env.MPESA_CONSUMER_SECRET || '').trim();
-    const shortCode = String(process.env.MPESA_SHORTCODE || '').trim();
-    const passkey = String(process.env.MPESA_PASSKEY || '').trim();
-    const callbackSecret = String(process.env.MPESA_CALLBACK_SECRET || '').trim();
-    if (!consumerKey || !consumerSecret || !shortCode || !passkey || callbackSecret.length < 32) {
-        const error = new Error('M-Pesa STK Push is not configured. Add the Daraja credentials and a long callback secret in Render.');
-        error.status = 503;
-        throw error;
-    }
-    const baseUrl = mode === 'live' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-    const callbackBase = String(process.env.MPESA_CALLBACK_BASE_URL || process.env.RENDER_EXTERNAL_URL || '').trim();
-    if (!callbackBase) {
-        const error = new Error('Set RENDER_EXTERNAL_URL or MPESA_CALLBACK_BASE_URL so Daraja can reach the payment callback.');
-        error.status = 503;
-        throw error;
-    }
-    let callbackUrl;
-    try {
-        const parsed = new URL(callbackBase);
-        if (parsed.protocol !== 'https:') throw new Error('HTTPS is required.');
-        callbackUrl = new URL(`/api/payments/mpesa/callback/${encodeURIComponent(callbackSecret)}`, parsed.origin).toString();
-    } catch {
-        const error = new Error('MPESA_CALLBACK_BASE_URL must be a valid HTTPS base URL.');
-        error.status = 503;
-        throw error;
-    }
-    return { mode, baseUrl, consumerKey, consumerSecret, shortCode, passkey, callbackSecret, callbackUrl,
-        transactionType: String(process.env.MPESA_TRANSACTION_TYPE || 'CustomerPayBillOnline').trim() };
-}
-
-// Daraja expects its timestamp in East Africa Time as YYYYMMDDHHmmss.
-function darajaTimestamp(date = new Date()) {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
-    }).formatToParts(date).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
-    return `${parts.year}${parts.month}${parts.day}${parts.hour}${parts.minute}${parts.second}`;
-}
-
-function mpesaStkPassword(config, timestamp) {
-    return Buffer.from(`${config.shortCode}${config.passkey}${timestamp}`).toString('base64');
-}
-
-async function mpesaAccessToken(config) {
-    const response = await fetch(`${config.baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
-        headers: { Authorization: `Basic ${Buffer.from(`${config.consumerKey}:${config.consumerSecret}`).toString('base64')}` },
-        signal: AbortSignal.timeout(15_000)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.access_token) {
-        const error = new Error(`Daraja ${config.mode} could not authorize the M-Pesa request. Check MPESA_CONSUMER_KEY and MPESA_CONSUMER_SECRET in Render.`);
-        error.status = 502;
-        error.providerRejected = true;
-        error.providerResponse = data;
-        throw error;
-    }
-    return data.access_token;
-}
-
-async function mpesaRequest(endpoint, { method = 'POST', body, config = mpesaConfig() } = {}) {
-    const token = await mpesaAccessToken(config);
-    const response = await fetch(`${config.baseUrl}${endpoint}`, {
-        method,
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(20_000)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        const error = new Error(text(data.errorMessage || data.ResponseDescription || data.error || `Daraja ${config.mode} rejected the M-Pesa request.`, 240));
-        error.status = response.status || 502;
-        error.providerRejected = response.status >= 400 && response.status < 500;
-        error.providerResponse = data;
-        throw error;
-    }
-    return data;
-}
-
-// Asks Daraja for the latest state of an STK Push when the callback is delayed.
-async function mpesaStkQuery(config, { checkoutRequestId, timestamp = darajaTimestamp() }) {
-    return mpesaRequest('/mpesa/stkpushquery/v1/query', { config, body: {
-        BusinessShortCode: config.shortCode,
-        Password: mpesaStkPassword(config, timestamp),
-        Timestamp: timestamp,
-        CheckoutRequestID: checkoutRequestId
-    } });
-}
-
-// Result codes Safaricom returns when the customer did not complete the payment.
-const MPESA_STK_FAILURE_MESSAGES = new Map([
-    ['1', 'Not enough money in the M-Pesa account to complete this deposit.'],
-    ['1019', 'The M-Pesa prompt expired before it was approved. Try again.'],
-    ['1032', 'The M-Pesa prompt was cancelled on the phone. Try again when ready.'],
-    ['1034', 'Safaricom rejected the M-Pesa request. Try again.'],
-    ['1037', 'No response from the phone before the M-Pesa prompt timed out. Check the number and try again.'],
-    ['2001', 'The M-Pesa PIN entered was wrong. Try again.'],
-    ['9999', 'Safaricom could not process the M-Pesa request. Try again later.']
-]);
-
-function darajaAutoPayoutEnabled() {
-    return String(process.env.DARAJA_AUTO_PAYOUT || '').trim().toLowerCase() === 'true';
-}
-
-function darajaB2cConfig() {
-    const mode = String(process.env.DARAJA_ENV || 'sandbox').trim().toLowerCase();
-    if (!['sandbox', 'production'].includes(mode)) {
-        const error = new Error('DARAJA_ENV must be sandbox or production.');
-        error.status = 503;
-        throw error;
-    }
-    const consumerKey = String(process.env.DARAJA_CONSUMER_KEY || '').trim();
-    const consumerSecret = String(process.env.DARAJA_CONSUMER_SECRET || '').trim();
-    const initiatorName = String(process.env.DARAJA_INITIATOR_NAME || '').trim();
-    const securityCredential = String(process.env.DARAJA_SECURITY_CREDENTIAL || '').trim();
-    const partyA = String(process.env.DARAJA_SHORTCODE || '').trim();
-    const callbackSecret = String(process.env.DARAJA_CALLBACK_SECRET || '').trim();
-    if (!consumerKey || !consumerSecret || !initiatorName || !securityCredential || !/^\d{5,6}$/.test(partyA)
-        || callbackSecret.length < 32) {
-        const error = new Error('Daraja B2C is missing valid Render settings. Check DARAJA_CONSUMER_KEY, DARAJA_CONSUMER_SECRET, DARAJA_INITIATOR_NAME, DARAJA_SECURITY_CREDENTIAL, DARAJA_SHORTCODE, and DARAJA_CALLBACK_SECRET.');
-        error.status = 503;
-        throw error;
-    }
-    const renderUrl = String(process.env.RENDER_EXTERNAL_URL || '').trim();
-    let origin;
-    try {
-        const parsed = new URL(renderUrl);
-        if (parsed.protocol !== 'https:' || parsed.port) throw new Error('HTTPS on port 443 is required.');
-        origin = parsed.origin;
-    } catch {
-        const error = new Error('RENDER_EXTERNAL_URL must be Render’s public HTTPS URL on port 443.');
-        error.status = 503;
-        throw error;
-    }
-    const token = encodeURIComponent(callbackSecret);
-    const baseUrl = mode === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-    return {
-        mode, baseUrl, consumerKey, consumerSecret, initiatorName, securityCredential, partyA,
-        commandId: 'BusinessPayment',
-        resultUrl: `${origin}/api/v1/payments/b2c-callback?token=${token}`,
-        timeoutUrl: `${origin}/api/v1/payments/b2c-timeout?token=${token}`
-    };
-}
-
-async function darajaB2cRequest(endpoint, config, body) {
-    const authResponse = await fetch(`${config.baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
-        headers: { Authorization: `Basic ${Buffer.from(`${config.consumerKey}:${config.consumerSecret}`).toString('base64')}` },
-        signal: AbortSignal.timeout(15_000)
-    });
-    const authData = await authResponse.json().catch(() => ({}));
-    if (!authResponse.ok || !authData.access_token) {
-        const error = new Error(`Daraja ${config.mode} could not authorize the B2C request. Check its consumer key and secret in Render.`);
-        error.status = 502;
-        error.providerRejected = true;
-        error.providerResponse = authData;
-        throw error;
-    }
-    const response = await fetch(`${config.baseUrl}${endpoint}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(20_000)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || String(data.ResponseCode ?? '') !== '0') {
-        const error = new Error(text(data.errorMessage || data.ResponseDescription || data.error || `Daraja ${config.mode} rejected the B2C request.`, 240));
-        error.status = response.status || 502;
-        error.providerRejected = response.ok || (response.status >= 400 && response.status < 500);
-        error.providerResponse = data;
-        throw error;
-    }
-    return data;
-}
-
-function paystackConfig({ requireBankEligibility = false } = {}) {
-    const secretKey = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
-    const webhookSecret = String(process.env.PAYSTACK_WEBHOOK_SECRET || '').trim();
-    const bankEnabled = String(process.env.PAYSTACK_BANK_ENABLED || '').trim().toLowerCase() === 'true';
-    const merchantEligible = String(process.env.PAYSTACK_BANK_ELIGIBLE || '').trim().toLowerCase() === 'true';
-    if (!secretKey) {
-        const error = new Error('Paystack is not configured. Add PAYSTACK_SECRET_KEY in Render.');
-        error.status = 503; throw error;
-    }
-    if (requireBankEligibility && (!bankEnabled || !merchantEligible)) {
-        const error = new Error('Paystack bank transfer is disabled until Paystack confirms Live Pesalink eligibility for this merchant. Use M-Pesa STK instead.');
-        error.status = 503; throw error;
-    }
-    return { secretKey, webhookSecret };
-}
-
-function validPaystackWebhookSignature(req, config) {
-    const rawBody = req.rawBody || Buffer.alloc(0);
-    const signedHeader = String(req.get('Paystack-Signature') || '');
-    if (config.webhookSecret && signedHeader) {
-        const fields = signedHeader.split(',').map(part => part.trim());
-        const timestamp = fields.find(part => part.startsWith('t='))?.slice(2) || '';
-        const timestampSeconds = Number(timestamp);
-        if (!/^\d+$/.test(timestamp) || !Number.isSafeInteger(timestampSeconds) || Math.abs(Date.now() / 1000 - timestampSeconds) > 300) return false;
-        const expected = crypto.createHmac('sha512', config.webhookSecret).update(`${timestamp}.`).update(rawBody).digest();
-        return fields.filter(part => part.startsWith('v1=')).some(part => {
-            const value = part.slice(3);
-            const separator = value.indexOf(':');
-            const signature = separator >= 0 ? value.slice(separator + 1) : value;
-            if (!/^[a-f0-9]{128}$/i.test(signature)) return false;
-            const received = Buffer.from(signature, 'hex');
-            return received.length === expected.length && crypto.timingSafeEqual(received, expected);
-        });
-    }
-    // Support existing Paystack integrations that still send the legacy header.
-    const legacySignature = String(req.get('x-paystack-signature') || '');
-    if (!legacySignature) return false;
-    const expected = crypto.createHmac('sha512', config.secretKey).update(rawBody).digest();
-    if (!/^[a-f0-9]{128}$/i.test(legacySignature)) return false;
-    const received = Buffer.from(legacySignature, 'hex');
-    return received.length === expected.length && crypto.timingSafeEqual(received, expected);
-}
-
-async function paystackRequest(endpoint, { method = 'GET', body, config = paystackConfig() } = {}) {
-    const response = await fetch(`https://api.paystack.co${endpoint}`, {
-        method, headers: { Authorization: `Bearer ${config.secretKey}`, 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20_000)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data.status === false) {
-        const error = new Error(String(data.message || 'Paystack could not process the bank transfer request.'));
-        error.status = response.status || 502;
-        // Only refund after a conclusive rejection. A 5xx/429 or other
-        // uncertain response may arrive after the provider accepted a transfer.
-        error.providerRejected = data.status === false || (response.status >= 400 && response.status < 500);
-        throw error;
-    }
-    return data;
-}
-
 // Data stores
 //
 // Both stores expose the same async surface (all/get/run/exec/transaction/close)
@@ -1531,124 +1294,6 @@ function createApp(options = {}) {
         return error;
     }
 
-    // Credits a Daraja STK Push deposit exactly once. Both the Safaricom
-    // callback and the status-query reconciliation call this, and the
-    // `status = 'processing'` guard makes the ledger entry idempotent.
-    async function completeMpesaDeposit(operation, { receipt = '', transactionDate = null, verifiedVia = 'callback', note = '' } = {}) {
-        if (!operation || operation.status !== 'processing') return false;
-        const details = JSON.parse(operation.details_json || '{}');
-        const now = new Date().toISOString();
-        let credited = false;
-        await store.transaction(async () => {
-            const updated = await store.run(`UPDATE wallet_operations
-                SET status = 'completed', payment_reference = COALESCE(NULLIF(?, ''), payment_reference), details_json = ?, updated_at = ?
-                WHERE id = ? AND status = 'processing'`,
-            [receipt, JSON.stringify({
-                ...details,
-                mpesaReceiptNumber: receipt || details.mpesaReceiptNumber || null,
-                mpesaTransactionDate: transactionDate || details.mpesaTransactionDate || null,
-                mpesaVerifiedVia: verifiedVia,
-                mpesaCompletedAt: now,
-                ...(note ? { mpesaNote: note } : {})
-            }), now, operation.id]);
-            if (!updated.changes) return;
-            const balance = await store.run(`UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
-                WHERE user_id = ? AND status = 'active' AND balance_cents <= ?`,
-            [operation.amount_cents, now, operation.user_id, 2147483647 - operation.amount_cents]);
-            if (!balance.changes) throw new Error('Active wallet was not available for the M-Pesa credit.');
-            await store.run(`INSERT INTO wallet_transactions
-                (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel, operation_id)
-                VALUES (?, ?, 'credit', 'deposit', ?, ?, ?, 'Wallet deposit via M-Pesa STK Push', ?, ?, 'completed', 'mpesa_stk', ?)`,
-            [crypto.randomUUID(), operation.user_id, operation.amount_cents, `wallet-deposit:${operation.id}`, receipt || null, operation.user_id, now, operation.id]);
-            credited = true;
-        });
-        return credited;
-    }
-
-    // Starts the Daraja B2C payout for a reserved withdrawal. Used by the
-    // admin console and, when DARAJA_AUTO_PAYOUT=true, by the request itself.
-    async function startDarajaPayout(operationId, { actorId = null } = {}) {
-        const config = darajaB2cConfig();
-        const initial = await store.get("SELECT * FROM wallet_operations WHERE id = ? AND kind = 'withdrawal'", [operationId]);
-        if (!initial) throw walletError('Withdrawal request not found.', 404);
-        if (initial.channel !== 'mpesa') throw walletError('Only M-Pesa withdrawal requests can use Daraja B2C.', 409);
-        if (initial.status !== 'pending') throw walletError('This withdrawal has already been started or reviewed. Refresh the requests list before continuing.', 409);
-        const details = JSON.parse(initial.details_json || '{}');
-        if (details.paystackPayoutReference || (details.darajaOriginatorConversationID && details.darajaPayoutStatus !== 'rejected')) throw walletError('This request already has a payment-provider reference. Check its result before attempting another payout.', 409);
-        const phone = normalizedPhone(details.phone);
-        if (!phone) throw walletError('The saved M-Pesa number is invalid. Update the customer payout number before sending.', 409);
-        if (Number(initial.amount_cents) % 100 !== 0) throw walletError('Daraja B2C requires a whole KES amount.', 409);
-        const now = new Date().toISOString();
-        // Safaricom requires a merchant-generated alphanumeric ID shorter than 20 chars.
-        const originatorId = BigInt(`0x${crypto.randomBytes(12).toString('hex')}`).toString(36).toUpperCase().padStart(19, '0');
-        if (details.darajaOriginatorConversationID) {
-            details.darajaAttempts = [...(Array.isArray(details.darajaAttempts) ? details.darajaAttempts : []), {
-                originatorConversationID: details.darajaOriginatorConversationID,
-                status: details.darajaPayoutStatus,
-                error: details.darajaInitiationError || ''
-            }].slice(-5);
-        }
-        details.phone = phone;
-        details.withdrawalProcessing = 'daraja_b2c';
-        details.darajaClientRequestId = originatorId;
-        details.darajaOriginatorConversationID = originatorId;
-        details.darajaPayoutStatus = 'initiating';
-        details.darajaEnvironment = config.mode;
-        details.darajaSandbox = config.mode === 'sandbox';
-        details.darajaStartedAutomatically = !actorId;
-        const claimed = await store.transaction(async () => {
-            const fresh = await store.get('SELECT status, reviewed_by FROM wallet_operations WHERE id = ?', [initial.id]);
-            if (!fresh || fresh.status !== 'pending' || fresh.reviewed_by) return false;
-            const result = await store.run("UPDATE wallet_operations SET status = 'processing', reviewed_by = ?, reviewed_at = ?, details_json = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND reviewed_by IS NULL",
-                [actorId, now, JSON.stringify(details), now, initial.id]);
-            return Boolean(result.changes);
-        });
-        if (!claimed) throw walletError('Another administrator has already started this withdrawal. Refresh the requests list.', 409);
-
-        const requestBody = {
-            InitiatorName: config.initiatorName,
-            SecurityCredential: config.securityCredential,
-            CommandID: config.commandId,
-            OriginatorConversationID: originatorId,
-            Amount: String(Number(initial.amount_cents) / 100),
-            PartyA: config.partyA,
-            PartyB: phone.replace(/^\+/, ''),
-            Remarks: `KITUI FARM withdrawal ${initial.id.slice(0, 24)}`,
-            QueueTimeOutURL: config.timeoutUrl,
-            ResultURL: config.resultUrl,
-            Occassion: `KITUI FARM ${initial.id.slice(0, 16)}`
-        };
-        try {
-            const provider = await darajaB2cRequest('/mpesa/b2c/v3/paymentrequest', config, requestBody);
-            const acceptedAt = new Date().toISOString();
-            details.darajaPayoutStatus = 'accepted';
-            details.darajaConversationID = text(provider.ConversationID, 120);
-            details.darajaProviderOriginatorConversationID = text(provider.OriginatorConversationID || originatorId, 120);
-            details.darajaResponseDescription = text(provider.ResponseDescription || `Daraja accepted the ${config.mode} request.`, 240);
-            details.darajaAcceptedAt = acceptedAt;
-            await store.run("UPDATE wallet_operations SET details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'",
-                [JSON.stringify(details), acceptedAt, initial.id]);
-            const message = config.mode === 'sandbox'
-                ? 'Daraja accepted the sandbox payout request. Waiting for its callback. Sandbox sends no real money; reserved funds will be returned when Safaricom responds.'
-                : 'Daraja accepted the M-Pesa payout request. The amount remains reserved until Safaricom confirms the outcome.';
-            return { operation: { id: initial.id, status: 'processing', amount: Number(initial.amount_cents) / 100 }, message };
-        } catch (providerError) {
-            const failedAt = new Date().toISOString();
-            details.darajaInitiationError = text(providerError.message, 240);
-            details.darajaInitiationResponse = providerError.providerResponse || null;
-            if (providerError.providerRejected) {
-                details.darajaPayoutStatus = 'rejected';
-                await store.run("UPDATE wallet_operations SET status = 'pending', reviewed_by = NULL, reviewed_at = NULL, details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'",
-                    [JSON.stringify(details), failedAt, initial.id]);
-                throw walletError(`Daraja ${config.mode} declined the payout request: ${text(providerError.message, 220)}`, 502);
-            }
-            details.darajaPayoutStatus = 'initiation_uncertain';
-            await store.run("UPDATE wallet_operations SET details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'",
-                [JSON.stringify(details), failedAt, initial.id]);
-            return { operation: { id: initial.id, status: 'processing', amount: Number(initial.amount_cents) / 100 }, message: 'Daraja did not return a definite response. The request is held to prevent a duplicate payout. Check Safaricom status before retrying.' };
-        }
-    }
-
     async function addDeliveryUpdate(orderId, status, note, userId) {
         await store.run(`INSERT INTO order_delivery_updates (id, order_id, status, note, updated_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?)`,
@@ -2248,248 +1893,15 @@ function createApp(options = {}) {
         } catch (error) { next(error); }
     });
 
-    app.get('/api/wallet/mpesa/config', auth, (req, res) => {
-        // Never return credentials. Prefer ProwlPay when configured; fall back to Daraja.
+    app.get('/api/wallet/mpesa/config', auth, (_req, res) => {
         const pwp = prowlpayConfig();
-        if (pwp.stkEnabled) {
-            return res.json({ stkEnabled: true, provider: 'prowlpay', environment: pwp.environment });
-        }
-        try {
-            const config = mpesaConfig();
-            res.json({ stkEnabled: true, provider: 'daraja', environment: config.mode === 'live' ? 'production' : 'sandbox' });
-        } catch (error) {
-            res.json({ stkEnabled: false, provider: 'daraja', environment: null, message: error.message });
-        }
+        res.json({
+            stkEnabled: pwp.stkEnabled,
+            provider: 'prowlpay',
+            environment: pwp.environment,
+            message: pwp.stkEnabled ? '' : 'M-Pesa deposits require PROWLPAY_API_KEY in Render.'
+        });
     });
-
-    app.get('/api/wallet/daraja/config', auth, (req, res) => {
-        // Never return credentials. This endpoint only tells the signed-in user which
-        // environment the withdrawal flow is configured to use.
-        const environment = String(process.env.DARAJA_ENV || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
-        let payoutsEnabled = false;
-        let message = '';
-        try { darajaB2cConfig(); payoutsEnabled = true; }
-        catch (error) { message = error.message; }
-        res.json({ environment, payoutsEnabled, autoPayout: darajaAutoPayoutEnabled(), message });
-    });
-
-    app.get('/api/wallet/paystack/config', auth, (req, res) => {
-        let configured = false;
-        try { paystackConfig(); configured = true; } catch { /* Report unavailable channels without exposing secrets. */ }
-        try { paystackConfig({ requireBankEligibility: true }); res.json({ bankTransferEnabled: true, mpesaEnabled: configured }); }
-        catch { res.json({ bankTransferEnabled: false, mpesaEnabled: configured }); }
-    });
-
-    app.post('/api/paystack/webhook', async (req, res) => {
-        let config;
-        try { config = paystackConfig(); } catch { return res.status(503).send('Webhook not configured.'); }
-        if (!validPaystackWebhookSignature(req, config)) return res.status(401).send('Invalid signature.');
-        try {
-            const event = req.body;
-            const data = event?.data || {};
-            const reference = text(data.reference, 120);
-            if (!reference) return res.sendStatus(200);
-            const operation = await store.get("SELECT * FROM wallet_operations WHERE kind = 'deposit' AND channel IN ('paystack_pesalink', 'paystack_mpesa') AND payment_reference = ?", [reference]);
-            if (!operation || operation.status !== 'processing') return res.sendStatus(200);
-            const details = JSON.parse(operation.details_json || '{}');
-            const now = new Date().toISOString();
-            if (event.event === 'bank.transfer.rejected') {
-                details.paystackResult = text(data.gateway_response || data.message || 'Bank transfer rejected.', 240);
-                await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-                return res.sendStatus(200);
-            }
-            if (event.event !== 'charge.success') return res.sendStatus(200);
-            const verified = await paystackRequest(`/transaction/verify/${encodeURIComponent(reference)}`, { config });
-            const paid = verified.data || {};
-            if (paid.status !== 'success') return res.sendStatus(200);
-            const verifiedReference = text(paid.reference, 120);
-            const amountMatches = Number(paid.amount) === Number(operation.amount_cents);
-            if (verifiedReference !== reference || paid.currency !== 'KES' || !amountMatches) {
-                details.paystackReview = 'Paystack reported a successful charge that does not match the wallet deposit amount or currency.';
-                details.paystackCallbackAmount = Number(paid.amount) || null;
-                details.paystackCallbackCurrency = text(paid.currency, 8);
-                await store.run("UPDATE wallet_operations SET status = 'pending', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-                return res.sendStatus(200);
-            }
-            await store.transaction(async () => {
-                const changed = await store.run("UPDATE wallet_operations SET status = 'completed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify({ ...details, paystackPaidAt: paid.paid_at || null }), now, operation.id]);
-                if (!changed.changes) return;
-                const credited = await store.run("UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ? WHERE user_id = ? AND status = 'active' AND balance_cents <= ?", [operation.amount_cents, now, operation.user_id, 2147483647 - operation.amount_cents]);
-                if (!credited.changes) throw new Error('Active wallet was not available for Paystack credit.');
-                await store.run(`INSERT INTO wallet_transactions
-                    (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel, operation_id)
-                    VALUES (?, ?, 'credit', 'deposit', ?, ?, ?, ?, ?, ?, 'completed', ?, ?)` ,
-                [crypto.randomUUID(), operation.user_id, operation.amount_cents, `wallet-deposit:${operation.id}`, reference, operation.channel === 'paystack_mpesa' ? 'Wallet deposit via Paystack M-Pesa STK' : 'Wallet deposit via Paystack Pesalink', operation.user_id, now, operation.channel, operation.id]);
-            });
-            res.sendStatus(200);
-        } catch (error) {
-            console.error('Paystack wallet webhook failed', error.message);
-            res.status(500).send('Webhook processing failed.');
-        }
-    });
-
-    app.post('/api/payments/mpesa/callback/:token', async (req, res) => {
-        let config;
-        try { config = mpesaConfig(); } catch { return res.status(503).json({ ResultCode: 1, ResultDesc: 'Callback is not configured.' }); }
-        const receivedToken = String(req.params.token || '');
-        const expectedToken = config.callbackSecret;
-        const tokenMatches = receivedToken.length === expectedToken.length
-            && crypto.timingSafeEqual(Buffer.from(receivedToken), Buffer.from(expectedToken));
-        if (!tokenMatches) return res.status(404).json({ ResultCode: 1, ResultDesc: 'Not found.' });
-        try {
-            const callback = req.body?.Body?.stkCallback;
-            const checkoutId = text(callback?.CheckoutRequestID, 120);
-            if (!callback || !checkoutId) return res.status(400).json({ ResultCode: 1, ResultDesc: 'Invalid callback payload.' });
-            const operation = await store.get("SELECT * FROM wallet_operations WHERE kind = 'deposit' AND channel = 'mpesa_stk' AND payment_reference = ?", [checkoutId]);
-            if (!operation) return res.json({ ResultCode: 0, ResultDesc: 'Callback acknowledged.' });
-            if (operation.status !== 'processing') return res.json({ ResultCode: 0, ResultDesc: 'Callback already handled.' });
-            const details = JSON.parse(operation.details_json || '{}');
-            const now = new Date().toISOString();
-            if (Number(callback.ResultCode) !== 0) {
-                const code = String(callback.ResultCode);
-                details.mpesaResultCode = code;
-                details.mpesaResultDescription = MPESA_STK_FAILURE_MESSAGES.get(code) || text(callback.ResultDesc, 240);
-                await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-                return res.json({ ResultCode: 0, ResultDesc: 'Payment failure recorded.' });
-            }
-            const metadata = callback.CallbackMetadata?.Item || [];
-            const valueOf = name => metadata.find(item => item.Name === name)?.Value;
-            const amountCentsReceived = Math.round(Number(valueOf('Amount')) * 100);
-            const receipt = text(valueOf('MpesaReceiptNumber'), 32).toUpperCase();
-            const payerPhone = normalizedPhone(valueOf('PhoneNumber'));
-            if (!receipt || amountCentsReceived !== Number(operation.amount_cents) || !payerPhone || payerPhone !== details.payerPhone) {
-                details.mpesaCallbackReview = 'Successful Daraja callback did not match the expected amount, receipt, or phone.';
-                details.mpesaReceiptNumber = receipt;
-                details.mpesaCallbackAmount = Number(valueOf('Amount')) || null;
-                await store.run("UPDATE wallet_operations SET status = 'pending', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-                return res.json({ ResultCode: 0, ResultDesc: 'Payment requires merchant review.' });
-            }
-            await completeMpesaDeposit(operation, { receipt, transactionDate: valueOf('TransactionDate') || null, verifiedVia: 'callback' });
-            return res.json({ ResultCode: 0, ResultDesc: 'Payment callback processed.' });
-        } catch (error) {
-            console.error('M-Pesa callback processing failed', error.message);
-            return res.status(500).json({ ResultCode: 1, ResultDesc: 'Payment callback could not be processed.' });
-        }
-    });
-
-    const findDarajaWithdrawal = async originatorId => {
-        const pending = await store.all("SELECT * FROM wallet_operations WHERE kind = 'withdrawal' AND channel = 'mpesa' AND status = 'processing' ORDER BY created_at DESC LIMIT 500");
-        return pending.find(operation => {
-            const details = JSON.parse(operation.details_json || '{}');
-            return details.darajaOriginatorConversationID === originatorId
-                || details.darajaClientRequestId === originatorId
-                || details.darajaProviderOriginatorConversationID === originatorId;
-        }) || null;
-    };
-
-    const validDarajaCallbackToken = (req, expectedSecret) => {
-        const expectedToken = String(expectedSecret || '').trim();
-        const receivedToken = String(req.params.token || req.query.token || '');
-        const tokenMatches = expectedToken.length >= 32 && receivedToken.length === expectedToken.length
-            && crypto.timingSafeEqual(Buffer.from(receivedToken), Buffer.from(expectedToken));
-        return tokenMatches;
-    };
-
-    const darajaB2cCallback = async (req, res, expectedSecret = process.env.DARAJA_CALLBACK_SECRET) => {
-        if (!validDarajaCallbackToken(req, expectedSecret)) return res.status(404).json({ ResultCode: 1, ResultDesc: 'Not found.' });
-        const payload = req.body?.Result || req.body;
-        const originatorId = text(payload?.OriginatorConversationID, 120);
-        if (!originatorId) return res.status(400).json({ ResultCode: 1, ResultDesc: 'OriginatorConversationID is required.' });
-        try {
-            let operation = null;
-            for (let attempt = 0; attempt < 10 && !operation; attempt += 1) {
-                operation = await findDarajaWithdrawal(originatorId);
-                if (!operation && attempt < 9) await new Promise(resolve => setTimeout(resolve, 200));
-            }
-            if (!operation) return res.json({ ResultCode: 0, ResultDesc: 'Callback acknowledged.' });
-            if (operation.status !== 'processing') return res.json({ ResultCode: 0, ResultDesc: 'Callback already handled.' });
-            const now = new Date().toISOString();
-            const details = JSON.parse(operation.details_json || '{}');
-            const resultCode = Number(payload?.ResultCode);
-            if (!Number.isInteger(resultCode)) return res.status(400).json({ ResultCode: 1, ResultDesc: 'Invalid Daraja result code.' });
-            const resultParameters = payload?.ResultParameters?.ResultParameter;
-            const receiptParameter = Array.isArray(resultParameters)
-                ? resultParameters.find(item => ['ReceiptNo', 'TransactionReceipt'].includes(item.Key))
-                : resultParameters && ['ReceiptNo', 'TransactionReceipt'].includes(resultParameters.Key) ? resultParameters : null;
-            const receipt = text(payload?.TransactionID || receiptParameter?.Value, 32).toUpperCase();
-            const resultDescription = text(payload?.ResultDesc || 'Daraja B2C result received.', 240);
-            const conversationId = text(payload?.ConversationID, 120);
-            await store.transaction(async () => {
-                const status = resultCode === 0 ? 'completed' : 'failed';
-                const sandbox = details.darajaSandbox === true || details.darajaEnvironment === 'sandbox';
-                const updatedDetails = {
-                    ...details,
-                    darajaPayoutStatus: status,
-                    darajaEnvironment: details.darajaEnvironment || (sandbox ? 'sandbox' : 'production'),
-                    darajaSandbox: sandbox,
-                    darajaResultCode: Number.isFinite(resultCode) ? resultCode : null,
-                    darajaResultDescription: resultDescription,
-                    darajaTransactionId: receipt || null,
-                    darajaConversationID: conversationId || details.darajaConversationID || null,
-                    darajaProviderOriginatorConversationID: originatorId,
-                    darajaCompletedAt: now,
-                    ...(sandbox ? { sandboxNotice: 'Sandbox responses do not send real money. Reserved wallet funds were returned.' } : {})
-                };
-                const finalized = await store.run('UPDATE wallet_operations SET status = ?, payment_reference = COALESCE(NULLIF(?, \'\'), payment_reference), details_json = ?, updated_at = ? WHERE id = ? AND status = \'processing\'',
-                    [status, receipt, JSON.stringify(updatedDetails), now, operation.id]);
-                if (!finalized.changes) return;
-                const ledgerStatus = sandbox && resultCode === 0 ? 'sandbox_simulated' : status;
-                const ledgerDescription = sandbox
-                    ? resultCode === 0 ? 'Daraja sandbox payout simulated; no real money sent' : 'Daraja sandbox payout failed; reserved wallet funds returned'
-                    : resultCode === 0 ? 'Daraja M-Pesa B2C payout completed' : 'Daraja M-Pesa B2C payout failed; wallet funds returned';
-                await store.run('UPDATE wallet_transactions SET status = ?, payment_reference = COALESCE(NULLIF(?, \'\'), payment_reference), description = ? WHERE operation_id = ? AND event_type = \'withdrawal\'',
-                    [ledgerStatus, receipt, ledgerDescription, operation.id]);
-                const shouldRefund = sandbox || resultCode !== 0;
-                if (shouldRefund) {
-                    const refundReference = `wallet-withdrawal-refund:${operation.id}`;
-                    const priorRefund = await store.get('SELECT id FROM wallet_transactions WHERE reference_key = ?', [refundReference]);
-                    if (!priorRefund) {
-                        const credited = await store.run("UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ? WHERE user_id = ? AND status = 'active' AND balance_cents <= ?",
-                            [operation.amount_cents, now, operation.user_id, 2147483647 - operation.amount_cents]);
-                        if (!credited.changes) throw new Error('Could not return the reserved withdrawal amount to the active wallet.');
-                        const refundDescription = sandbox
-                            ? resultCode === 0 ? 'Daraja sandbox test completed; no real payment was sent, so reserved wallet funds were returned' : 'Refund for failed Daraja sandbox withdrawal'
-                            : 'Refund for failed Daraja production withdrawal';
-                        await store.run(`INSERT INTO wallet_transactions
-                            (id, user_id, kind, event_type, amount_cents, reference_key, description, created_by, created_at, status, channel, operation_id)
-                            VALUES (?, ?, 'credit', 'refund', ?, ?, ?, NULL, ?, 'completed', 'internal', ?)
-                            ON CONFLICT(reference_key) DO NOTHING`,
-                        [crypto.randomUUID(), operation.user_id, operation.amount_cents, refundReference, refundDescription, now, operation.id]);
-                    }
-                }
-            });
-            return res.status(200).json({ ResultCode: 0, ResultDesc: 'Accepted' });
-        } catch (error) {
-            console.error('Daraja B2C callback failed', error.message);
-            return res.status(500).json({ ResultCode: 1, ResultDesc: 'B2C result could not be recorded.' });
-        }
-    };
-
-    app.post('/api/v1/payments/b2c-callback', (req, res) => darajaB2cCallback(req, res));
-    app.post('/api/payments/mpesa/b2c/result/:token', (req, res) => darajaB2cCallback(req, res, process.env.MPESA_CALLBACK_SECRET));
-    const darajaB2cTimeout = async (req, res, expectedSecret = process.env.DARAJA_CALLBACK_SECRET) => {
-        if (!validDarajaCallbackToken(req, expectedSecret)) return res.status(404).json({ ResultCode: 1, ResultDesc: 'Not found.' });
-        const timeoutPayload = req.body?.Result || req.body;
-        const originatorId = text(timeoutPayload?.OriginatorConversationID, 120);
-        try {
-            if (originatorId) {
-                const operation = await findDarajaWithdrawal(originatorId);
-                if (operation?.status === 'processing') {
-                    const details = JSON.parse(operation.details_json || '{}');
-                    details.darajaPayoutStatus = 'timeout_uncertain';
-                    details.darajaTimeoutAt = new Date().toISOString();
-                    details.darajaTimeoutDescription = text(timeoutPayload?.ResultDesc || timeoutPayload?.errorMessage || 'Daraja reported a timeout. Funds remain reserved until the payout status is verified to prevent a duplicate payment.', 240);
-                    await store.run("UPDATE wallet_operations SET details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), new Date().toISOString(), operation.id]);
-                }
-            }
-            return res.status(200).json({ ResultCode: 0, ResultDesc: 'Accepted' });
-        } catch (error) {
-            console.error('Daraja B2C timeout callback failed', error.message);
-            return res.status(500).json({ ResultCode: 1, ResultDesc: 'Timeout notification could not be recorded.' });
-        }
-    };
-    app.post('/api/v1/payments/b2c-timeout', (req, res) => darajaB2cTimeout(req, res));
-    app.post('/api/payments/mpesa/b2c/timeout/:token', (req, res) => darajaB2cTimeout(req, res, process.env.MPESA_CALLBACK_SECRET));
 
     app.post('/api/wallet/create', auth, async (req, res, next) => {
         try {
@@ -2666,83 +2078,8 @@ function createApp(options = {}) {
     });
 
     app.post('/api/wallet/deposits', auth, (_req, res) => res.status(410).json({
-        error: 'Manual receipt deposits are disabled. Use an enabled Paystack deposit method; funds are added after the provider confirms payment.'
+        error: 'Manual receipt deposits are disabled. Use M-Pesa STK Push via ProwlPay.'
     }));
-
-    app.post('/api/wallet/paystack/deposits/bank-transfer', auth, async (req, res, next) => {
-        const cents = amountCents(req.body?.amount);
-        const idempotencyKey = text(req.body?.idempotencyKey, 80);
-        if (!cents) return res.status(400).json({ error: 'Enter a bank deposit amount from KES 0.01 to KES 1,000,000.00.' });
-        if (!/^[A-Za-z0-9-]{16,80}$/.test(idempotencyKey)) return res.status(400).json({ error: 'Refresh the page and try the bank deposit again.' });
-        let config;
-        try { config = paystackConfig({ requireBankEligibility: true }); } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
-        try {
-            const prior = await store.get('SELECT * FROM wallet_operations WHERE idempotency_key = ? AND user_id = ?', [idempotencyKey, req.user.id]);
-            if (prior) {
-                if (prior.kind !== 'deposit' || prior.channel !== 'paystack_pesalink' || Number(prior.amount_cents) !== cents) return res.status(409).json({ error: 'This bank deposit request key was already used. Refresh and try again.' });
-                if (prior.status === 'failed') return res.status(409).json({ error: 'The previous Paystack bank deposit did not complete. Start another deposit.' });
-                const details = JSON.parse(prior.details_json || '{}');
-                return res.json({ operation: { id: prior.id, status: prior.status, amount: cents / 100, ...details.paystackInstructions } });
-            }
-            await getActiveWallet(req.user.id);
-            const pending = await store.get("SELECT COUNT(*) AS total FROM wallet_operations WHERE user_id = ? AND kind = 'deposit' AND channel = 'paystack_pesalink' AND status IN ('pending', 'processing')", [req.user.id]);
-            if (Number(pending.total) >= 5) return res.status(429).json({ error: 'You have several wallet deposits awaiting confirmation. Resolve those first.' });
-            const user = await store.get('SELECT email FROM users WHERE id = ?', [req.user.id]);
-            if (!user?.email) return res.status(409).json({ error: 'Add a verified email to your profile before using Paystack bank payments.' });
-            const id = crypto.randomUUID();
-            const reference = `KF${id.replaceAll('-', '').slice(0, 28)}`;
-            const now = new Date().toISOString();
-            const details = { paystackReference: reference };
-            await store.run(`INSERT INTO wallet_operations
-                (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, payment_reference, status, idempotency_key, created_at, updated_at)
-                VALUES (?, ?, 'deposit', ?, 0, 'KES', 'paystack_pesalink', ?, ?, 'processing', ?, ?, ?)`,
-            [id, req.user.id, cents, JSON.stringify(details), reference, idempotencyKey, now, now]);
-            try {
-                const expiry = new Date(Date.now() + 25 * 60 * 1000).toISOString();
-                const result = await paystackRequest('/charge', { method: 'POST', config, body: {
-                    email: user.email, amount: cents, currency: 'KES', reference,
-                    bank_transfer: { account_expires_at: expiry },
-                    metadata: { wallet_operation_id: id, purpose: 'KITUI FARM wallet deposit' }
-                } });
-                const charge = result.data || {};
-                if (charge.reference !== reference || charge.status !== 'pending_bank_transfer' || !charge.account_number) {
-                    details.paystackResult = text(charge.display_text || result.message || 'Paystack did not return Pesalink transfer instructions.', 240);
-                    await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), new Date().toISOString(), id]);
-                    return res.status(502).json({ error: details.paystackResult });
-                }
-                const instructions = {
-                    accountName: text(charge.account_name, 120), accountNumber: text(charge.account_number, 40),
-                    bankName: text(charge.bank?.name, 120), transactionReference: text(charge.transaction_reference, 80),
-                    expiresAt: text(charge.account_expires_at, 40), amount: cents / 100
-                };
-                details.paystackInstructions = instructions;
-                await store.run("UPDATE wallet_operations SET details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), new Date().toISOString(), id]);
-                res.status(201).json({ operation: { id, status: 'processing', ...instructions } });
-            } catch (error) {
-                details.paystackInitiationError = text(error.message, 240);
-                const status = error.status && error.status < 500 ? 'failed' : 'processing';
-                await store.run('UPDATE wallet_operations SET status = ?, details_json = ?, updated_at = ? WHERE id = ? AND status = \'processing\'', [status, JSON.stringify(details), new Date().toISOString(), id]);
-                return res.status(status === 'failed' ? 502 : 202).json({
-                    operation: { id, status, amount: cents / 100 },
-                    error: status === 'processing'
-                        ? 'Paystack is still processing this request. Do not submit another transfer; refresh your wallet shortly.'
-                        : `Paystack rejected the bank deposit request: ${text(error.message, 200)}`
-                });
-            }
-        } catch (error) {
-            if (error.status) return res.status(error.status).json({ error: error.message });
-            next(error);
-        }
-    });
-
-    app.get('/api/wallet/paystack/deposits/:id', auth, async (req, res, next) => {
-        try {
-            const operation = await store.get("SELECT id, amount_cents, status, details_json, updated_at FROM wallet_operations WHERE id = ? AND user_id = ? AND kind = 'deposit' AND channel = 'paystack_pesalink'", [text(req.params.id, 80), req.user.id]);
-            if (!operation) return res.status(404).json({ error: 'Paystack bank deposit not found.' });
-            const details = JSON.parse(operation.details_json || '{}');
-            res.json({ operation: { id: operation.id, amount: Number(operation.amount_cents) / 100, status: operation.status, ...details.paystackInstructions, message: details.paystackResult || '', updatedAt: operation.updated_at } });
-        } catch (error) { next(error); }
-    });
 
     app.post('/api/wallet/mpesa/deposits/stk', auth, async (req, res, next) => {
         const cents = amountCents(req.body?.amount);
@@ -2804,201 +2141,28 @@ function createApp(options = {}) {
                 return next(error);
             }
         }
-        let config;
-        try { config = mpesaConfig(); } catch (error) { return res.status(error.status || 503).json({ error: error.message }); }
-        try {
-            const prior = await store.get('SELECT * FROM wallet_operations WHERE idempotency_key = ? AND user_id = ?', [idempotencyKey, req.user.id]);
-            if (prior) {
-                if (prior.kind !== 'deposit' || prior.channel !== 'mpesa_stk' || Number(prior.amount_cents) !== cents) return res.status(409).json({ error: 'This M-Pesa request key was already used. Refresh and try again.' });
-                const priorDetails = JSON.parse(prior.details_json || '{}');
-                if (prior.status === 'failed') return res.status(409).json({ error: priorDetails.mpesaResultDescription || 'The previous M-Pesa request did not complete. You can start a new deposit.' });
-                return res.json({ operation: { id: prior.id, status: prior.status, amount: cents / 100, phone: priorDetails.payerPhone, message: prior.status === 'completed' ? 'Payment received and wallet credited.' : 'M-Pesa request already started. Check your phone and wait for confirmation.' } });
-            }
-            await getActiveWallet(req.user.id);
-            const pending = await store.get("SELECT COUNT(*) AS total FROM wallet_operations WHERE user_id = ? AND kind = 'deposit' AND status IN ('pending', 'processing')", [req.user.id]);
-            if (Number(pending.total) >= 3) return res.status(429).json({ error: 'You have M-Pesa deposits waiting for confirmation. Finish or wait for those before starting another.' });
-            const id = crypto.randomUUID();
-            const now = new Date().toISOString();
-            const timestamp = darajaTimestamp();
-            const details = { payerPhone: phone, paymentProvider: 'Daraja', mpesaEnvironment: config.mode, mpesaTimestamp: timestamp };
-            await store.run(`INSERT INTO wallet_operations
-                (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, status, idempotency_key, created_at, updated_at)
-                VALUES (?, ?, 'deposit', ?, 0, 'KES', 'mpesa_stk', ?, 'processing', ?, ?, ?)`,
-            [id, req.user.id, cents, JSON.stringify(details), idempotencyKey, now, now]);
-
-            let result;
-            try {
-                result = await mpesaRequest('/mpesa/stkpush/v1/processrequest', { config, body: {
-                    BusinessShortCode: config.shortCode,
-                    Password: mpesaStkPassword(config, timestamp),
-                    Timestamp: timestamp,
-                    TransactionType: config.transactionType,
-                    Amount: Math.round(cents / 100),
-                    PartyA: phone.slice(1),
-                    PartyB: config.shortCode,
-                    PhoneNumber: phone.slice(1),
-                    CallBackURL: config.callbackUrl,
-                    AccountReference: `KF${id.replaceAll('-', '').slice(0, 10)}`,
-                    TransactionDesc: 'KITUI FARM wallet deposit'
-                } });
-            } catch (error) {
-                // A timeout or network failure may happen after Safaricom has
-                // already sent the prompt, so uncertain requests stay visible
-                // for reconciliation instead of being marked failed.
-                details.mpesaInitiationError = text(error.message, 240);
-                const status = error.providerRejected ? 'failed' : 'pending';
-                await store.run("UPDATE wallet_operations SET status = ?, details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [status, JSON.stringify(details), new Date().toISOString(), id]);
-                return res.status(status === 'failed' ? 502 : 202).json({
-                    operation: { id, status, amount: cents / 100, phone },
-                    error: status === 'pending'
-                        ? 'Safaricom has not answered yet. Check your phone before trying again; this request is still being confirmed.'
-                        : `Daraja ${config.mode} could not start the M-Pesa prompt: ${text(error.message, 200)}`
-                });
-            }
-            if (String(result.ResponseCode) !== '0' || !result.CheckoutRequestID) {
-                details.mpesaResultCode = text(result.ResponseCode, 20);
-                details.mpesaResultDescription = text(result.ResponseDescription || result.errorMessage, 240);
-                await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), new Date().toISOString(), id]);
-                return res.status(502).json({ error: details.mpesaResultDescription || 'Daraja could not start the M-Pesa prompt.' });
-            }
-            details.mpesaCheckoutRequestId = text(result.CheckoutRequestID, 120);
-            details.mpesaMerchantRequestId = text(result.MerchantRequestID, 120);
-            details.mpesaPromptSentAt = new Date().toISOString();
-            await store.run("UPDATE wallet_operations SET payment_reference = ?, details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'",
-                [details.mpesaCheckoutRequestId, JSON.stringify(details), new Date().toISOString(), id]);
-            res.status(202).json({ operation: {
-                id, status: 'processing', amount: cents / 100, phone,
-                message: text(result.CustomerMessage || result.ResponseDescription, 240) || 'Check your phone and enter your M-Pesa PIN to approve the payment.'
-            } });
-        } catch (error) {
-            if (error.status) return res.status(error.status).json({ error: error.message });
-            next(error);
-        }
+        return res.status(503).json({ error: 'ProwlPay M-Pesa is not configured yet. Add PROWLPAY_API_KEY in Render.' });
     });
-
-    // Confirms an STK Push deposit. When Safaricom's callback is delayed the
-    // page polls this endpoint, which asks Daraja for the latest result.
-    async function reconcileMpesaDeposit(operation) {
-        const details = JSON.parse(operation.details_json || '{}');
-        if (operation.status !== 'processing' || !details.mpesaCheckoutRequestId) return operation;
-        const lastChecked = Date.parse(details.mpesaStatusCheckedAt || '') || 0;
-        if (Date.now() - lastChecked < 8000) return operation;
-        details.mpesaStatusCheckedAt = new Date().toISOString();
-        let query;
-        try {
-            query = await mpesaStkQuery(mpesaConfig(), { checkoutRequestId: details.mpesaCheckoutRequestId });
-        } catch (error) {
-            details.mpesaStatusQueryError = text(error.message, 240);
-            await store.run('UPDATE wallet_operations SET details_json = ? WHERE id = ?', [JSON.stringify(details), operation.id]);
-            return operation;
-        }
-        const resultCode = String(query.ResultCode ?? '');
-        const now = new Date().toISOString();
-        if (resultCode === '0') {
-            await completeMpesaDeposit(operation, { receipt: text(query.MpesaReceiptNumber, 32).toUpperCase(), verifiedVia: 'status_query' });
-        } else if (!resultCode.startsWith('500.')) {
-            details.mpesaResultCode = resultCode;
-            details.mpesaResultDescription = MPESA_STK_FAILURE_MESSAGES.get(resultCode) || text(query.ResultDesc, 240) || 'The M-Pesa payment was not completed.';
-            delete details.mpesaStatusQueryError;
-            await store.run("UPDATE wallet_operations SET status = 'failed', details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-        } else {
-            // Daraja still reports the prompt as pending on the customer's phone.
-            details.mpesaQueryStatus = 'awaiting_customer';
-            await store.run("UPDATE wallet_operations SET details_json = ?, updated_at = ? WHERE id = ? AND status = 'processing'", [JSON.stringify(details), now, operation.id]);
-        }
-        return store.get('SELECT * FROM wallet_operations WHERE id = ?', [operation.id]);
-    }
 
     app.get('/api/wallet/mpesa/deposits/:id', auth, async (req, res, next) => {
         try {
-            let operation = await store.get("SELECT id, amount_cents, channel, status, details_json, created_at, updated_at FROM wallet_operations WHERE id = ? AND user_id = ? AND kind = 'deposit' AND channel IN ('mpesa_stk', 'prowlpay_stk')", [text(req.params.id, 80), req.user.id]);
+            const operation = await store.get(
+                "SELECT id, amount_cents, channel, status, details_json, created_at, updated_at FROM wallet_operations WHERE id = ? AND user_id = ? AND kind = 'deposit' AND channel = 'prowlpay_stk'",
+                [text(req.params.id, 80), req.user.id]
+            );
             if (!operation) return res.status(404).json({ error: 'M-Pesa deposit request not found.' });
-            if (operation.status === 'processing' && operation.channel === 'mpesa_stk') operation = await reconcileMpesaDeposit(operation) || operation;
             const details = JSON.parse(operation.details_json || '{}');
-            res.json({ operation: {
-                id: operation.id, amount: Number(operation.amount_cents) / 100, status: operation.status,
-                receipt: details.mpesaReceiptNumber || '', phone: details.payerPhone || '',
-                message: details.mpesaResultDescription || details.mpesaInitiationError || '',
-                updatedAt: operation.updated_at
-            } });
+            res.json({
+                operation: {
+                    id: operation.id, amount: Number(operation.amount_cents) / 100, status: operation.status,
+                    receipt: details.mpesaReceiptNumber || '', phone: details.payerPhone || '',
+                    message: details.mpesaResultDescription || details.mpesaInitiationError || '',
+                    updatedAt: operation.updated_at
+                }
+            });
         } catch (error) { next(error); }
     });
 
-    app.post('/api/wallet/withdrawals', auth, async (req, res, next) => {
-        const cents = amountCents(req.body?.amount);
-        const methodId = text(req.body?.paymentMethodId, 80);
-        const idempotencyKey = text(req.body?.idempotencyKey, 80);
-        let payoutPhone = normalizedPhone(req.body?.phone);
-        if (!cents || cents % 100 !== 0) return res.status(400).json({ error: 'Enter a whole KES amount from KES 10 to KES 250,000.' });
-        if (cents < 1000 || cents > 25_000_000) return res.status(400).json({ error: 'M-Pesa withdrawals must be between KES 10 and KES 250,000 per transaction.' });
-        if (!/^[A-Za-z0-9-]{16,80}$/.test(idempotencyKey)) return res.status(400).json({ error: 'Refresh the page and try the withdrawal request again.' });
-        try {
-            const prior = await store.get('SELECT id, kind, amount_cents, fee_cents, status, channel, created_at FROM wallet_operations WHERE idempotency_key = ? AND user_id = ?', [idempotencyKey, req.user.id]);
-            if (prior) {
-                return res.json({ operation: { id: prior.id, type: prior.kind, amount: Number(prior.amount_cents) / 100, fee: Number(prior.fee_cents) / 100, status: prior.status, channel: prior.channel, createdAt: prior.created_at } });
-            }
-            await getActiveWallet(req.user.id);
-            if (methodId) {
-                // A saved payout method can pre-fill the number, but the typed
-                // number always wins so customers can pay out to any M-Pesa line.
-                const method = await ownedPaymentMethod(req.user.id, methodId, 'withdrawal');
-                if (method.kind !== 'mpesa') return res.status(400).json({ error: 'M-Pesa withdrawals are paid through Daraja. Choose or enter an M-Pesa number.' });
-                const saved = JSON.parse(method.details_json || '{}');
-                payoutPhone = payoutPhone || normalizedPhone(saved.phone);
-            }
-            if (!payoutPhone) return res.status(400).json({ error: 'Enter the Kenyan M-Pesa number that should receive the payout.' });
-            const channel = 'mpesa';
-            const details = { phone: payoutPhone, withdrawalProcessing: 'daraja_b2c' };
-            const pending = await store.get("SELECT COUNT(*) AS total FROM wallet_operations WHERE user_id = ? AND kind = 'withdrawal' AND status IN ('pending', 'processing')", [req.user.id]);
-            if (Number(pending.total) >= 3) return res.status(429).json({ error: 'You have withdrawals being processed. Wait for their payout results before requesting another.' });
-            const id = crypto.randomUUID();
-            const now = new Date().toISOString();
-            const description = 'M-Pesa withdrawal to ' + payoutPhone;
-            await store.transaction(async () => {
-                const debited = await store.run(`
-                    UPDATE wallet_accounts SET balance_cents = balance_cents - ?, updated_at = ?
-                    WHERE user_id = ? AND status = 'active' AND balance_cents >= ?
-                `, [cents, now, req.user.id, cents]);
-                if (!debited.changes) throw walletError('Your available balance is too low for this withdrawal.', 402);
-                await store.run(`
-                    INSERT INTO wallet_operations
-                        (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, status, idempotency_key, created_at, updated_at)
-                    VALUES (?, ?, 'withdrawal', ?, 0, 'KES', ?, ?, 'pending', ?, ?, ?)
-                `, [id, req.user.id, cents, channel, JSON.stringify(details), idempotencyKey, now, now]);
-                await store.run(`
-                    INSERT INTO wallet_transactions
-                        (id, user_id, kind, event_type, amount_cents, reference_key, description, created_at, status, channel, operation_id)
-                    VALUES (?, ?, 'debit', 'withdrawal', ?, ?, ?, ?, 'pending', ?, ?)
-                `, [crypto.randomUUID(), req.user.id, cents, `wallet-withdrawal:${id}`, description, now, channel, id]);
-            });
-            const environment = String(process.env.DARAJA_ENV || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox';
-            if (darajaAutoPayoutEnabled()) {
-                try {
-                    const started = await startDarajaPayout(id, { actorId: null });
-                    return res.status(202).json({ operation: { id, type: 'withdrawal', amount: cents / 100, fee: 0, status: started.operation.status, channel, createdAt: now, phone: payoutPhone }, message: started.message });
-                } catch (error) {
-                    // The funds stay reserved and the request waits for an
-                    // administrator instead of failing the customer's request.
-                    console.error('Automatic Daraja payout could not start', error.message);
-                    const message = `Your balance is reserved. The automatic payout could not start (${text(error.message, 160)}), so an administrator will complete it.`;
-                    return res.status(202).json({ operation: { id, type: 'withdrawal', amount: cents / 100, fee: 0, status: 'pending', channel, createdAt: now, phone: payoutPhone }, message });
-                }
-            }
-            const message = environment === 'production'
-                ? 'Your balance is reserved. An administrator will start the M-Pesa payout through Safaricom Daraja. The amount stays reserved until Safaricom confirms the outcome.'
-                : 'Your balance is reserved. An administrator will start a Daraja sandbox test. Sandbox does not send real money; the reserved amount is returned after Safaricom responds.';
-            res.status(202).json({ operation: { id, type: 'withdrawal', amount: cents / 100, fee: 0, status: 'pending', channel, createdAt: now, phone: payoutPhone }, message });
-        } catch (error) {
-            if (error.errcode === 2067) {
-                const prior = await store.get('SELECT id, kind, amount_cents, fee_cents, status, channel, created_at FROM wallet_operations WHERE idempotency_key = ? AND user_id = ?', [idempotencyKey, req.user.id]);
-                if (prior) {
-                    return res.json({ operation: { id: prior.id, type: prior.kind, amount: Number(prior.amount_cents) / 100, fee: Number(prior.fee_cents) / 100, status: prior.status, channel: prior.channel, createdAt: prior.created_at } });
-                }
-            }
-            if (error.status) return res.status(error.status).json({ error: error.message });
-            next(error);
-        }
-    });
     app.post('/api/wallet/close', auth, async (req, res, next) => {
         if (req.body?.confirmation !== 'CLOSE') return res.status(400).json({ error: 'Type CLOSE to confirm wallet closure.' });
         if (typeof req.body?.password !== 'string' || !req.body.password || req.body.password.length > 128) return res.status(400).json({ error: 'Enter your account password to close the wallet.' });
@@ -3029,7 +2193,7 @@ function createApp(options = {}) {
                    OR (wallet_operations.status = 'processing' AND wallet_operations.kind = 'withdrawal')
                 ORDER BY wallet_operations.created_at ASC LIMIT 100
             `);
-            res.json({ environment: String(process.env.DARAJA_ENV || 'sandbox').trim().toLowerCase() === 'production' ? 'production' : 'sandbox', requests: rows.map(row => ({
+            res.json({ environment: prowlpayConfig().environment, requests: rows.map(row => ({
                 id: row.id, type: row.kind, amount: Number(row.amount_cents) / 100, fee: Number(row.fee_cents) / 100,
                 currency: row.currency, channel: row.channel, details: JSON.parse(row.details_json || '{}'),
                 paymentReference: row.payment_reference || '', status: row.status, createdAt: row.created_at,
@@ -3038,39 +2202,21 @@ function createApp(options = {}) {
         } catch (error) { next(error); }
     });
 
-    app.post('/api/wallet/admin/operations/:id/daraja-payout', auth, walletAdmin, async (req, res, next) => {
-        try {
-            const result = await startDarajaPayout(text(req.params.id, 80), { actorId: req.user.id });
-            res.status(202).json(result);
-        } catch (error) {
-            if (error.status) return res.status(error.status).json({ error: error.message });
-            next(error);
-        }
-    });
-
     app.post('/api/wallet/admin/operations/:id/review', auth, walletAdmin, async (req, res, next) => {
         const decision = text(req.body?.decision, 12);
-        if (decision !== 'reject') return res.status(400).json({ error: 'This action only rejects a request or refunds a withdrawal. Daraja payout completion is callback-controlled.' });
+        if (decision !== 'reject') return res.status(400).json({ error: 'This action only rejects a pending request or refunds a failed withdrawal.' });
         try {
             const current = await store.get('SELECT * FROM wallet_operations WHERE id = ?', [req.params.id]);
             if (!current) throw walletError('Wallet request not found.', 404);
-            if (current.kind === 'withdrawal' && JSON.parse(current.details_json || '{}').paystackPayoutReference) throw walletError('This older withdrawal has a payment-provider reference. Verify its outcome before resolving it to avoid paying or refunding twice.', 409);
-            const currentDetails = JSON.parse(current.details_json || '{}');
-            const darajaUncertainRefund = current.kind === 'withdrawal' && decision === 'reject'
-                && ['timeout_uncertain', 'initiation_uncertain'].includes(currentDetails.darajaPayoutStatus)
-                && req.body?.confirmedNoPayout === true;
-            if (current.kind === 'withdrawal' && current.status === 'processing' && currentDetails.darajaOriginatorConversationID && !darajaUncertainRefund) {
-                throw walletError('Daraja is still processing this request. Verify in the Daraja portal that no payment was completed before requesting a refund.', 409);
-            }
             let reviewedOperation;
             await store.transaction(async () => {
                 const operation = await store.get('SELECT * FROM wallet_operations WHERE id = ?', [req.params.id]);
                 if (!operation) throw walletError('Wallet request not found.', 404);
                 const legacyProcessingWithdrawal = operation.kind === 'withdrawal' && operation.status === 'processing';
                 if (operation.status !== 'pending' && !legacyProcessingWithdrawal) throw walletError('This wallet request has already been reviewed.', 409);
-                if (operation.reviewed_by && !darajaUncertainRefund) throw walletError('Another administrator has already started reviewing this request. Refresh the list.', 409);
+                if (operation.reviewed_by) throw walletError('Another administrator has already started reviewing this request. Refresh the list.', 409);
                 const now = new Date().toISOString();
-                const claimed = await store.run(`UPDATE wallet_operations SET status = 'processing', reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = ? AND (reviewed_by IS NULL OR ? = 1)`, [req.user.id, now, now, operation.id, operation.status, darajaUncertainRefund ? 1 : 0]);
+                const claimed = await store.run(`UPDATE wallet_operations SET status = 'processing', reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = ? AND reviewed_by IS NULL`, [req.user.id, now, now, operation.id, operation.status]);
                 if (!claimed.changes) throw walletError('This wallet request has already been reviewed.', 409);
                 const details = JSON.parse(operation.details_json || '{}');
                 if (operation.kind === 'withdrawal' && decision === 'reject') {
