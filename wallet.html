@@ -30,9 +30,14 @@
         <div class="grid" id="walletContent">
             <section class="card balance-card"><p class="label">Available balance</p><p class="balance" id="walletBalance">KES —</p><div class="wallet-meta"><span>Wallet ID: <strong id="walletId">Loading…</strong></span><span>Status: <strong id="walletStatus">—</strong></span></div><p class="hint">Wallet payments, transfers, and withdrawals update this balance instantly.</p></section>
 
-            <section class="card"><h2>Deposit with M-Pesa</h2><p class="hint">Safaricom sends an STK Push prompt to your phone. Enter your M-Pesa PIN and your wallet is credited automatically.</p>
+            <section class="card"><h2>Deposit with M-Pesa</h2><p class="hint">ProwlPay sends an M-Pesa STK Push prompt to your phone. A small KES 5–35 service fee applies; 100% of your chosen deposit amount is credited to your wallet.</p>
                 <form id="depositForm" novalidate>
-                    <div class="field"><label for="depositAmount">Amount (KES)</label><input id="depositAmount" type="number" min="1" max="150000" step="1" inputmode="numeric" placeholder="e.g. 500" required></div>
+                    <div class="field"><label for="depositAmount">Amount to credit wallet (KES)</label><input id="depositAmount" type="number" min="1" max="150000" step="1" inputmode="numeric" placeholder="e.g. 500" required></div>
+                    <div id="depositFeeBreakdown" hidden style="margin:10px 0 12px;padding:11px 13px;border:1px solid var(--line);border-radius:10px;background:#f4f8f1;font-size:13px;line-height:1.6">
+                        <div style="display:flex;justify-content:space-between;gap:10px"><span>Amount to Credit Wallet</span><strong id="depositCreditVal">KES 0.00</strong></div>
+                        <div style="display:flex;justify-content:space-between;gap:10px;color:var(--muted)"><span>M-Pesa Service Fee</span><strong id="depositFeeVal">KES 0.00</strong></div>
+                        <div style="display:flex;justify-content:space-between;gap:10px;margin-top:4px;padding-top:6px;border-top:1px solid var(--line);color:var(--dark)"><span>Total to Pay (M-Pesa)</span><strong id="depositTotalVal">KES 0.00</strong></div>
+                    </div>
                     <div class="field"><label for="depositPhone">M-Pesa phone number</label><input id="depositPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0712 345 678" required><p class="hint" id="depositPhoneHint">Enter the Safaricom line that should receive the payment prompt.</p></div>
                     <button class="button primary" id="depositButton" type="submit">Send M-Pesa prompt</button>
                     <p class="message" id="depositMessage" role="status" aria-live="polite"></p>
@@ -62,7 +67,7 @@
                     <div class="entry"><span><strong>Farmer sale success fee</strong><small>Charged only after delivery is confirmed</small></span><span class="amount" id="feeRateLabel">3% of subtotal</span></div>
                     <div class="entry"><span><strong>M-Pesa withdrawals</strong><small>Minimum withdrawal KES 200 · Max KES 250,000</small></span><span class="amount credit">Free (KES 0)</span></div>
                     <div class="entry"><span><strong>Wallet-to-wallet transfers</strong><small>Instant transfer between KITUI FARM wallets</small></span><span class="amount credit">Free (KES 0)</span></div>
-                    <div class="entry"><span><strong>M-Pesa wallet deposits</strong><small>Standard Safaricom M-Pesa tariffs may apply</small></span><span class="amount credit">Free (KES 0)</span></div>
+                    <div class="entry"><span><strong>M-Pesa wallet deposits</strong><small>100% of deposit credited · tiered service fee covers M-Pesa &amp; payout costs</small></span><span class="amount">KES 5 – 35</span></div>
                 </div>
             </section>
 
@@ -222,6 +227,31 @@
 
         $('createWalletForm').addEventListener('submit', async event => { event.preventDefault(); const button=event.currentTarget.querySelector('button'); button.disabled=true; try { await apiRequest('/api/wallet/create',{method:'POST',body:'{}'}); await loadWallet(); } catch(error) { $('createWalletMessage').textContent=error.message; } finally { button.disabled=false; } });
         $('reopenWalletForm').addEventListener('submit', async event => { event.preventDefault(); const button=event.currentTarget.querySelector('button'); button.disabled=true; try { await apiRequest('/api/wallet/reopen',{method:'POST',body:JSON.stringify({password:$('reopenPassword').value,confirmation:$('reopenConfirmation').value})}); $('reopenMessage').textContent='Wallet recovered.'; await loadWallet(); } catch(error) { $('reopenMessage').textContent=error.message; } finally { button.disabled=false; } });
+
+        const calculateServiceFee = amountKes => {
+            const amount = Number(amountKes);
+            if (!Number.isFinite(amount) || amount <= 0) return 0;
+            if (amount <= 100) return 5;
+            if (amount <= 500) return 10;
+            if (amount <= 1000) return 15;
+            if (amount <= 5000) return 20;
+            return 35;
+        };
+        function updateDepositFeeBreakdown() {
+            const amount = Number($('depositAmount').value);
+            const box = $('depositFeeBreakdown');
+            if (!Number.isInteger(amount) || amount < 1 || amount > 150000) {
+                box.hidden = true;
+                return;
+            }
+            const fee = calculateServiceFee(amount);
+            const total = amount + fee;
+            $('depositCreditVal').textContent = money(amount);
+            $('depositFeeVal').textContent = money(fee);
+            $('depositTotalVal').textContent = money(total);
+            box.hidden = false;
+        }
+        $('depositAmount').addEventListener('input', updateDepositFeeBreakdown);
 
         $('depositForm').addEventListener('submit', async event => {
             event.preventDefault();

@@ -925,6 +925,41 @@ test('ProwlPay Collect -> Hold -> Release -> Withdraw and Refund lifecycle', asy
         assert.equal(refundRes.status, 200);
         assert.equal(refundRes.data.refunded, true);
         assert.equal(refundRes.data.order.status, 'Refunded');
+
+        // 7. Wallet M-Pesa deposit of KES 500 charges KES 510 (500 + 10 service fee) via STK Push
+        //    and credits exactly KES 500 to wallet_accounts on payment.success webhook
+        const createWalletRes = await req('/api/wallet/create', { method: 'POST', cookie: buyerRes.cookie, body: {} });
+        assert.equal(createWalletRes.status, 201);
+        const stkCountBefore = prowlpayCalls.length;
+        const depositRes = await req('/api/wallet/mpesa/deposits/stk', {
+            method: 'POST', cookie: buyerRes.cookie,
+            body: { amount: 500, phone: '0722222222', idempotencyKey: crypto.randomUUID() }
+        });
+        assert.equal(depositRes.status, 201);
+        assert.equal(depositRes.data.operation.amount, 500);
+        assert.equal(depositRes.data.operation.serviceFee, 10);
+        assert.equal(depositRes.data.operation.totalPayable, 510);
+        assert.equal(prowlpayCalls[stkCountBefore].body.amount, 510);
+
+        const depositOpId = depositRes.data.operation.id;
+        const depositWh = JSON.stringify({
+            event: 'payment.success',
+            data: { reference: `wallet:${depositOpId}`, mpesa_receipt_number: 'DEP510OK99', status: 'completed' }
+        });
+        const depositSig = crypto.createHmac('sha256', process.env.PROWLPAY_WEBHOOK_SECRET).update(depositWh).digest('hex');
+        const depositWhRes = await req('/api/prowlpay-webhook', {
+            method: 'POST', body: depositWh, headers: { 'x-prowlpay-signature': depositSig }
+        });
+        assert.equal(depositWhRes.status, 200);
+        assert.equal(depositWhRes.data.status, 'completed');
+
+        const buyerWalletAfter = await req('/api/wallet', { cookie: buyerRes.cookie });
+        assert.equal(buyerWalletAfter.data.wallet.balance, 500);
+        const depTx = buyerWalletAfter.data.transactions.find(tx => tx.type === 'deposit');
+        assert.ok(depTx);
+        assert.equal(depTx.amount, 500);
+        assert.match(depTx.description, /M-Pesa service fee KES 10\.00/);
+        assert.match(depTx.description, /Total paid KES 510\.00/);
     } finally {
         await new Promise((resolve, reject) => localServer.close(err => err ? reject(err) : resolve()));
         await localApp.db.close();

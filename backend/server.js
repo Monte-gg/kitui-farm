@@ -33,6 +33,16 @@ const PAGES = [
     'settings.html', 'signup.html', 'wallet.html'
 ];
 
+function calculateServiceFee(amountKes) {
+    const amount = Number(amountKes);
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    if (amount <= 100) return 5;
+    if (amount <= 500) return 10;
+    if (amount <= 1000) return 15;
+    if (amount <= 5000) return 20;
+    return 35;
+}
+
 function prowlpayConfig() {
     const mode = String(process.env.PROWLPAY_ENV || 'production').trim().toLowerCase();
     const environment = mode === 'sandbox' ? 'sandbox' : 'production';
@@ -2104,19 +2114,31 @@ function createApp(options = {}) {
                 if (Number(pending.total) >= 3) return res.status(429).json({ error: 'You have M-Pesa deposits waiting for confirmation. Finish or wait for those before starting another.' });
                 const id = crypto.randomUUID();
                 const now = new Date().toISOString();
-                const details = { payerPhone: phone, paymentProvider: 'ProwlPay', prowlpayEnvironment: prowlpayConfig().environment };
+                const depositAmountKes = Math.round(cents / 100);
+                const serviceFeeKes = calculateServiceFee(depositAmountKes);
+                const serviceFeeCents = serviceFeeKes * 100;
+                const totalPayableKes = depositAmountKes + serviceFeeKes;
+                const totalPayableCents = cents + serviceFeeCents;
+                const details = {
+                    payerPhone: phone,
+                    paymentProvider: 'ProwlPay',
+                    prowlpayEnvironment: prowlpayConfig().environment,
+                    deposit_amount_cents: cents,
+                    service_fee_cents: serviceFeeCents,
+                    total_payable_cents: totalPayableCents
+                };
                 await store.run(`INSERT INTO wallet_operations
                     (id, user_id, kind, amount_cents, fee_cents, currency, channel, details_json, status, idempotency_key, created_at, updated_at)
-                    VALUES (?, ?, 'deposit', ?, 0, 'KES', 'prowlpay_stk', ?, 'processing', ?, ?, ?)`,
-                [id, req.user.id, cents, JSON.stringify(details), idempotencyKey, now, now]);
+                    VALUES (?, ?, 'deposit', ?, ?, 'KES', 'prowlpay_stk', ?, 'processing', ?, ?, ?)`,
+                [id, req.user.id, cents, serviceFeeCents, JSON.stringify(details), idempotencyKey, now, now]);
 
                 let stkResult;
                 try {
                     stkResult = await callProwlpay('/stk-push', {
                         phone: phone.slice(1),
-                        amount: Math.round(cents / 100),
+                        amount: totalPayableKes,
                         reference: `wallet:${id}`,
-                        description: 'KITUI FARM Wallet Deposit'
+                        description: `KITUI FARM Wallet Deposit (KES ${depositAmountKes} + KES ${serviceFeeKes} fee)`
                     });
                 } catch (stkError) {
                     const failedAt = new Date().toISOString();
@@ -2132,8 +2154,12 @@ function createApp(options = {}) {
                     [providerRef, new Date().toISOString(), id]);
                 return res.status(201).json({
                     operation: {
-                        id, status: 'processing', amount: cents / 100, phone,
-                        message: 'Enter your M-Pesa PIN on the phone to approve the deposit.'
+                        id, status: 'processing',
+                        amount: depositAmountKes,
+                        serviceFee: serviceFeeKes,
+                        totalPayable: totalPayableKes,
+                        phone,
+                        message: `M-Pesa prompt sent for KES ${totalPayableKes.toLocaleString('en-KE')} (KES ${depositAmountKes.toLocaleString('en-KE')} wallet credit + KES ${serviceFeeKes} service fee). Enter your M-Pesa PIN to approve.`
                     }
                 });
             } catch (error) {
@@ -3696,18 +3722,24 @@ function createApp(options = {}) {
                             WHERE id = ? AND status IN ('pending', 'processing')
                         `, [mpesaReceipt || providerRef || walletOp.id, JSON.stringify({ ...details, mpesaReceiptNumber: mpesaReceipt || providerRef }), now, walletOp.id]);
                         if (!locked.changes) return;
+                        const depositCents = Number(details.deposit_amount_cents || walletOp.amount_cents);
+                        const feeCents = Number(details.service_fee_cents ?? walletOp.fee_cents ?? 0);
+                        const totalPaidCents = Number(details.total_payable_cents || (depositCents + feeCents));
                         await store.run(`
                             UPDATE wallet_accounts SET balance_cents = balance_cents + ?, updated_at = ?
                             WHERE user_id = ? AND status = 'active'
-                        `, [Number(walletOp.amount_cents), now, walletOp.user_id]);
+                        `, [depositCents, now, walletOp.user_id]);
+                        const depositDesc = feeCents > 0
+                            ? `M-Pesa wallet deposit · Credited KES ${(depositCents / 100).toFixed(2)} (M-Pesa service fee KES ${(feeCents / 100).toFixed(2)}, Total paid KES ${(totalPaidCents / 100).toFixed(2)})${mpesaReceipt ? ` · Receipt ${mpesaReceipt}` : ''}`
+                            : `M-Pesa wallet deposit${mpesaReceipt ? ` (${mpesaReceipt})` : ''}`;
                         await store.run(`
                             INSERT INTO wallet_transactions
                                 (id, user_id, kind, event_type, amount_cents, reference_key, payment_reference, description, created_by, created_at, status, channel, operation_id)
                             VALUES (?, ?, 'credit', 'deposit', ?, ?, ?, ?, ?, ?, 'completed', 'prowlpay_stk', ?)
                         `, [
-                            crypto.randomUUID(), walletOp.user_id, Number(walletOp.amount_cents),
+                            crypto.randomUUID(), walletOp.user_id, depositCents,
                             `prowlpay:deposit:${walletOp.id}`, mpesaReceipt || providerRef || walletOp.id,
-                            `M-Pesa wallet deposit${mpesaReceipt ? ` (${mpesaReceipt})` : ''}`,
+                            depositDesc,
                             walletOp.user_id, now, walletOp.id
                         ]);
                     } else {
